@@ -178,8 +178,8 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
       <button class="pil" data-k="techniek">Technieken</button>
     </div>
     <div id="niveaudeel" style="display:none"><div class="label"><i style="background:var(--amber)"></i>Niveaus</div>
-    <div class="pillen" id="niveaus"></div>
-    <div class="noot">Klik op een niveau om enkel dat niveau te tonen, doorgesneden op 1,2 m boven de vloer, zoals een grondplan. “Alle” toont weer alles.</div></div>
+    <div style="padding:0 4px 8px"><select id="niveaus" title="Kies een niveau" style="width:100%;padding:6px 10px"></select></div>
+    <div class="noot">Kies een niveau om enkel dat niveau te tonen, doorgesneden op 1,2 m boven het niveau, zoals een grondplan. Met − en + bij Sneden → Hoogte pas je de snede aan.</div></div>
 
     <div id="werkdeel" style="display:none"><div class="label"><i style="background:var(--groen)"></i>Werken</div>
     <div class="pillen"><button class="pil" id="werkenknop">Werken afspelen</button></div>
@@ -486,18 +486,23 @@ function lijsten() {
   volg.forEach(i => maak(D.aannemers[i][0], D.aannemers[i][1], ta[i], i));
   maak('Niet gekoppeld', '#6f7673', los, -1);
 }
+// Hoogte van een niveau = de hoogte waarop de meeste elementen beginnen (muren, deuren, kolommen),
+// niet de onderkant van de vloerplaat of de kanalen tegen het plafond.
+function vloerVan(ys) { const tel = new Map(); let best = ys[0], max = 0;
+  for (const y of ys) { const k = Math.round(y * 20) / 20, n = (tel.get(k) || 0) + 1; tel.set(k, n); if (n > max || (n === max && k < best)) { max = n; best = k; } }
+  return best; }
 function niveaus() {
   // Niveaus uit het model (Revit-knop: 'niv', IFC: bouwlaag), gesorteerd van laag naar hoog.
   const per = new Map();
   for (const e of elementen) if (e.niv && !e.box.isEmpty()) { if (!per.has(e.niv)) per.set(e.niv, []); per.get(e.niv).push(e.box.min.y); }
   const paren = [...per].map(([n, ys]) => [n, ys.sort((a, b) => a - b)[ys.length >> 1]]).sort((a, b) => a[1] - b[1]);
-  niveauY.clear(); per.forEach((ys, n) => niveauY.set(n, ys[Math.floor(ys.length / 4)])); /* vloer = onderste kwart, niet de kanalen tegen het plafond */ const lijst = paren.map(x => x[0]);
+  niveauY.clear(); per.forEach((ys, n) => niveauY.set(n, vloerVan(ys))); const lijst = paren.map(x => x[0]);
   const N = $('#niveaus'); N.innerHTML = ''; $('#niveaudeel').style.display = lijst.length > 1 ? '' : 'none';
-  const knop = (tekst, waarde) => { const b = document.createElement('button'); b.className = 'pil' + (niveauFilter === waarde ? ' aan' : ''); b.textContent = tekst;
-    b.onclick = () => { niveauFilter = niveauFilter === waarde ? null : waarde; niveaus(); pasToe();
-      // Grondplan in 3D: snede op 1,2 m boven de vloer van het gekozen niveau.
-      zetSnede(niveauFilter === null ? null : niveauY.get(niveauFilter) + 1.2); }; N.append(b); };
-  knop('Alle', null); lijst.forEach(n => knop(n, n));
+  const optie = (tekst, waarde) => { const o = document.createElement('option'); o.value = waarde; o.textContent = tekst; N.append(o); };
+  optie('Alle niveaus', ''); lijst.forEach(n => optie(n, n)); N.value = niveauFilter ?? '';
+  N.onchange = () => { niveauFilter = N.value || null; pasToe();
+    // Grondplan in 3D: snede op 1,2 m boven het niveau (zoals een Revit-grondplan).
+    zetSnede(niveauFilter === null ? null : niveauY.get(niveauFilter) + 1.2); };
 }
 function merkAan() { document.querySelectorAll('#aannemers .rij').forEach(r => r.classList.toggle('kies', aanFilter !== null && +r.dataset.a === aanFilter)); }
 function rij(naam, kleur, n) { const r = document.createElement('div'); r.className = 'rij';
