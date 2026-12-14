@@ -185,6 +185,12 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
     <div class="pillen" id="fases"></div>
     <div class="noot">Zet fases aan of uit en combineer ze vrij. Snel: <span class="snel" data-v="bestaand">bestaande toestand</span> · <span class="snel" data-v="nieuw">nieuwe toestand</span> · <span class="snel" data-v="alles">alles</span></div></div>
 
+    <div id="vgldeel" style="display:none"><div class="label"><i style="background:var(--cyaan)"></i>Versies vergelijken</div>
+    <div class="pillen"><button class="pil" id="vglstart">Vergelijk met oudere versie …</button><button class="pil" id="vglstop" style="display:none">Stop vergelijken</button></div>
+    <div class="pillen" id="vglknoppen"></div>
+    <div class="noot" id="vglnoot">Het geopende model is de nieuwe versie. Kies het bestand van de oudere versie; elementen worden gekoppeld via hun Revit-id (glb uit de Revit-knop) of GlobalId (IFC).</div></div>
+    <input type="file" id="vglbestand" accept=".ifc,.glb,.gltf" hidden>
+
     <div id="werkdeel" style="display:none"><div class="label"><i style="background:var(--groen)"></i>Werken</div>
     <div class="pillen"><button class="pil" id="werkenknop">Werken afspelen</button></div>
     <div class="noot">Toont onderaan een balk om van bestaande naar nieuwe toestand te spelen en dat als video op te nemen.</div></div>
@@ -337,7 +343,7 @@ const draco = new DRACOLoader(); draco.setDecoderPath('lib/draco/');
 const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
 const EENHEID = {m: 1, cm: .01, mm: .001, voet: .3048, duim: .0254}; let houder = null, sloopGroep = null;
 function pasMaat() { if (!houder) return; houder.scale.setScalar(EENHEID[$('#eenheid').value] || 1); houder.rotation.x = $('#zop').checked ? -Math.PI / 2 : 0; houder.updateMatrixWorld(true); }
-function wisModel() { stop(); kies(null); if (houder) scene.remove(houder); if (sloopGroep) scene.remove(sloopGroep); houder = sloopGroep = null;
+function wisModel() { stopVergelijk(); stop(); kies(null); if (houder) scene.remove(houder); if (sloopGroep) scene.remove(sloopGroep); houder = sloopGroep = null;
   meshes.length = 0; elementen.length = 0; ploeg.clear(); werkers.length = 0; aanFilter = null; zoekSet = null; $('#zoek').value = ''; $('#zoekres').textContent = ''; groepAan.fill(true); niveauFilter = null; snedenUit(); }
 // IFCWALLSTANDARDCASE -> Wall, IFCFLOWSEGMENT -> Flow segment
 function ifcNaam(k) { const t = k.replace(/^IFC/, '').replace(/STANDARDCASE$|ELEMENTEDCASE$/, '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); }
@@ -371,7 +377,7 @@ async function leesIfc(buf) {
     const g = new THREE.Group(); g.name = naam || klasse || 'Element'; let gi = groepVan(g.name);
     if (gi === iOv) { const r = IFC_GROEP.find(x => x[0].test(klasse)); if (r) gi = D.groepen.findIndex(q => q[0] === r[1]); }
     const niv = bouwlaag.get(fm.expressID) || '';
-    g.userData.groep = gi; g.userData.id = tag; g.userData.niv = niv; g.userData.klasse = klasse; g.userData.info = [['IFC-klasse', klasse], ['GlobalId', guid], ['Niveau', niv]];
+    g.userData.groep = gi; g.userData.id = tag; g.userData.niv = niv; g.userData.klasse = klasse; g.userData.guid = guid; g.userData.info = [['IFC-klasse', klasse], ['GlobalId', guid], ['Niveau', niv]];
     for (let i = 0; i < fm.geometries.size(); i++) { const pg = fm.geometries.get(i), geo = api.GetGeometry(id, pg.geometryExpressID);
       const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize()), ix = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
       if (ix.length) { const ib = new THREE.InterleavedBuffer(new Float32Array(v), 6), bg = new THREE.BufferGeometry();
@@ -438,7 +444,7 @@ function opbouw(root) {
         : [u.groep >= 0 ? u.groep : groepVan(naam), -1, D.leeg ? 0 : 2]);
       if (isRS) u.info = [['Categorie', u.catn], ['Mark', u.mark], ['Niveau', u.niv], ['Gemaakt in', D.rs.fasen && D.rs.fasen[u.fc]], ['Gesloopt in', u.fd >= 0 && D.rs.fasen ? D.rs.fasen[u.fd] : ''], ['Gekoppeld model', u.link]];
       const m = naam.match(/\[(\d+)\]/); const kaal = naam.replace(/\s*\[\d+\].*$/, '');
-      e = {naam, kaal, niv: u.niv ? String(u.niv) : '', cat: isRS ? String(u.catn || (u.cat || '').replace('OST_', '')) : u.klasse ? ifcNaam(u.klasse) : '', info: ou && ou.userData.info || null, id: m ? m[1] : ou && ou.userData.id || '', g: ga[0], a: ga[1], f: ga[2] ?? 2, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: naam.toLowerCase()};
+      e = {sleutel: u.guid || (isRS && u.id !== undefined ? 'r' + u.id : ''), props: vglProps(u), naam, kaal, niv: u.niv ? String(u.niv) : '', cat: isRS ? String(u.catn || (u.cat || '').replace('OST_', '')) : u.klasse ? ifcNaam(u.klasse) : '', info: ou && ou.userData.info || null, id: m ? m[1] : ou && ou.userData.id || '', g: ga[0], a: ga[1], f: ga[2] ?? 2, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: naam.toLowerCase()};
       perNaam.set(sleutel, e); elementen.push(e);
     }
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
@@ -477,9 +483,10 @@ function pasToe() {
       && (werkenZicht ? tijd >= e.tIn && tijd < e.tOut : faseAan[e.f] !== false) && !(dakWeg && e.dak);
     // Tijdens 'werken afspelen' bepaalt de tijdlijn de fases; anders de knoppen bij Fases.
     const weg = e.f === 3 && (werkenZicht ? tijd >= 0.55 : modus !== 'fase' && !enkelAfbraak), nieuw = werkenZicht && e.f === 1 && tijd < TMAX - .01 && tijd - e.tIn < 0.14;
+    const vs = vgl ? e.vgl || 'ongewijzigd' : null;
     for (const m of e.meshes) {
-      m.visible = zicht;
-      m.material = e === gekozen ? matKies : weg ? (werkenZicht ? matSloop : matAfbraak) : nieuw ? matNieuw
+      m.visible = zicht && (!vs || vglAan[vs]);
+      m.material = e === gekozen ? matKies : vs ? matVgl[vs] : weg ? (werkenZicht ? matSloop : matAfbraak) : nieuw ? matNieuw
         : modus === 'mat' ? m.userData.mat : modus === 'groep' ? matGroep[e.g] : modus === 'fase' ? matFase[e.f] : (e.a < 0 ? matGrijs : matAan[e.a]);
     }
   }
@@ -504,7 +511,55 @@ function lijsten() {
 function vloerVan(ys) { const tel = new Map(); let best = ys[0], max = 0;
   for (const y of ys) { const k = Math.round(y * 20) / 20, n = (tel.get(k) || 0) + 1; tel.set(k, n); if (n > max || (n === max && k < best)) { max = n; best = k; } }
   return best; }
+// ---------- versies vergelijken (zoals Forma / ACC) ----------
+let vgl = null; const vglAan = {toegevoegd: true, gewijzigd: true, verwijderd: true, ongewijzigd: true};
+const VGLNAAM = {toegevoegd: 'Toegevoegd', gewijzigd: 'Gewijzigd', verwijderd: 'Verwijderd', ongewijzigd: 'Ongewijzigd'};
+const VGLKLEUR = {toegevoegd: '#19b48a', gewijzigd: '#f0a32a', verwijderd: '#e2413a', ongewijzigd: '#b7bcb9'};
+const matVgl = {toegevoegd: mk('#19b48a'), gewijzigd: mk('#f0a32a'),
+  ongewijzigd: new THREE.MeshStandardMaterial({color: '#c9cdca', roughness: .9, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide})};
+const matVglWeg = new THREE.MeshStandardMaterial({color: '#e2413a', emissive: '#a3201a', emissiveIntensity: .3, roughness: .8, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide});
+function vglProps(u) { return [u.cat, u.niv, u.mark, u.fc, u.fd, u.aan].map(x => x ?? '').join('|'); }
+function vglKnoppen() {
+  const K = $('#vglknoppen'); K.innerHTML = ''; if (!vgl) return;
+  for (const k of ['toegevoegd', 'gewijzigd', 'verwijderd', 'ongewijzigd']) {
+    const b = document.createElement('button'); b.className = 'pil' + (vglAan[k] ? ' aan' : '');
+    b.innerHTML = '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:' + VGLKLEUR[k] + '"></span>';
+    b.append(VGLNAAM[k] + ' · ' + vgl.tel[k]); b.onclick = () => { vglAan[k] = !vglAan[k]; vglKnoppen(); if (vgl.weg) vgl.weg.visible = vglAan.verwijderd; pasToe(); }; K.append(b); }
+}
+function stopVergelijk() {
+  if (!vgl) return; if (vgl.weg && houder) houder.remove(vgl.weg); vgl = null; elementen.forEach(e => e.vgl = null);
+  $('#vglstop').style.display = 'none'; $('#vglstart').style.display = ''; $('#vglnoot').style.display = ''; vglKnoppen(); pasToe(); }
+async function vergelijk(file) {
+  const ext = file.name.split('.').pop().toLowerCase(); toonLaad('Oudere versie “' + file.name + '” wordt vergeleken …');
+  try {
+    const buf = await file.arrayBuffer();
+    const root = ext === 'ifc' ? await leesIfc(buf) : (await new Promise((ok, nok) => loader.parse(buf, '', ok, nok))).scene;
+    stopVergelijk(); houder.add(root); houder.updateMatrixWorld(true);
+    // oude versie: per sleutel de omvang en de gegevens
+    const oud = new Map();
+    root.traverse(o => { const u = o.userData; const k = u.guid || (u.id !== undefined && u.cat !== undefined ? 'r' + u.id : '');
+      if (!k || oud.has(k)) return; oud.set(k, {obj: o, box: new THREE.Box3().setFromObject(o), props: vglProps(u)}); });
+    if (!oud.size) throw new Error('in dit bestand zitten geen Revit-id’s of GlobalId’s; vergelijken werkt met een glb uit de Revit-knop of een IFC');
+    const tel = {toegevoegd: 0, gewijzigd: 0, verwijderd: 0, ongewijzigd: 0}, gezien = new Set(), tol = .01;
+    const zelfde = (a, b) => Math.abs(a.min.x - b.min.x) < tol && Math.abs(a.min.y - b.min.y) < tol && Math.abs(a.min.z - b.min.z) < tol
+      && Math.abs(a.max.x - b.max.x) < tol && Math.abs(a.max.y - b.max.y) < tol && Math.abs(a.max.z - b.max.z) < tol;
+    for (const e of elementen) { if (e.f === 3 && !e.sleutel) continue; const o = e.sleutel && oud.get(e.sleutel);
+      e.vgl = !e.sleutel ? 'ongewijzigd' : !o ? 'toegevoegd' : zelfde(e.box, o.box) && o.props === e.props ? 'ongewijzigd' : 'gewijzigd';
+      if (o) gezien.add(e.sleutel); tel[e.vgl]++; }
+    // verwijderd: enkel die objecten uit de oude versie tonen, in transparant rood
+    const weg = new THREE.Group(), houd = new Set();
+    for (const [k, o] of oud) if (!gezien.has(k)) { houd.add(o.obj); tel.verwijderd++; }
+    root.traverse(o => { if (!o.isMesh) return; let p = o; while (p && p !== root && !houd.has(p)) p = p.parent; o.visible = p !== root && !!p; if (o.visible) { if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = matVglWeg; } });
+    weg.add(root); houder.add(weg); vgl = {tel, weg}; weg.visible = vglAan.verwijderd;
+    $('#vglstop').style.display = ''; $('#vglstart').style.display = 'none'; $('#vglnoot').style.display = 'none';
+    vglKnoppen(); pasToe(); verbergLaad();
+  } catch (e) { console.error(e); toonLaad('Vergelijken mislukt: ' + (e.message || e), true); }
+}
+$('#vglstart').onclick = () => $('#vglbestand').click();
+$('#vglstop').onclick = stopVergelijk;
+$('#vglbestand').onchange = ev => { if (ev.target.files[0]) vergelijk(ev.target.files[0]); ev.target.value = ''; };
 function fases() {
+  $('#vgldeel').style.display = elementen.some(e => e.sleutel) ? '' : 'none';
   const aanwezig = new Set(elementen.map(e => e.f)), echt = [0, 1, 3].filter(f => aanwezig.has(f));
   const toon = echt.length >= 2; $('#fasedeel').style.display = toon ? '' : 'none';
   document.querySelector('#kleur [data-m=fase]').style.display = toon ? '' : 'none';
@@ -881,6 +936,7 @@ function kies(e) {
     [e.f === 3 ? 'Nummer' : 'Revit-id', e.id || '–']];
   if (e.info) rijen.push(...e.info.filter(r => r[1]));
   if (D.leeg) rijen.splice(1, 2);
+  if (vgl) rijen.unshift(['Vergelijking', VGLNAAM[e.vgl || 'ongewijzigd']]);
   const dl = $('#idl'); dl.innerHTML = '';
   rijen.forEach(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); });
   I.style.display = 'block';
@@ -899,7 +955,7 @@ renderer.setAnimationLoop(() => {
   if (controls.update()) vuil = true;
   if (vuil || opname) { vuil = false; zetWerkers(); renderer.render(scene, camera); if (opname) tekenVideo(); }
 });
-window.__niel = {elementen, meshes, kies, kijk, totaal, shopBox, camera, controls, zetTijd, start, stop, tijd: () => tijd, werkers, ploeg};
+window.__niel = {scene, elementen, meshes, kies, kijk, totaal, shopBox, camera, controls, zetTijd, start, stop, tijd: () => tijd, werkers, ploeg};
 
 // ---------- SuRoCAD-website: model openen via persoonlijke link (?l=...) of als beheerder (?model=...) ----------
 const API = '/api/viewer/';
