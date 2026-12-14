@@ -14,8 +14,8 @@
 //   POST /api/viewer/links {model, klant, dagen}   nieuwe persoonlijke link
 //   DELETE /api/viewer/links/:token           link intrekken
 import {
-  COOKIE_BEHEER, COOKIE_KLANT, DEEL_GROOTTE, DUUR_BEHEER, isBeheerder, leesLink, onderteken, opslag,
-  wachtwoord, wachtwoordKlopt, willekeurig, zetCookie,
+  COOKIE_BEHEER, COOKIE_KLANT, DEEL_GROOTTE, isBeheerder, leesLink, onderteken, opslag,
+  wachtwoord, willekeurig, zetCookie,
 } from "../shared/viewer.mjs";
 
 const MAX_GROOTTE = 2 * 1024 ** 3; // 2 GB per model
@@ -51,17 +51,6 @@ export default async (req) => {
   const m = req.method;
   const s = opslag();
 
-  // ---------- aanmelden ----------
-  if (pad[0] === "aanmelden" && m === "POST") {
-    let body = {};
-    try { body = await req.json(); } catch {}
-    if (!(await wachtwoordKlopt(body.wachtwoord))) {
-      await new Promise((r) => setTimeout(r, 1500)); // vertraagt raden
-      return fout(401, "Wachtwoord klopt niet.");
-    }
-    const sessie = await onderteken({ r: "beheer", exp: Math.floor(Date.now() / 1000) + DUUR_BEHEER });
-    return json({ ok: true }, 200, { "set-cookie": zetCookie(COOKIE_BEHEER, sessie, DUUR_BEHEER) });
-  }
   if (pad[0] === "afmelden" && m === "POST") {
     const h = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
     h.append("set-cookie", zetCookie(COOKIE_BEHEER, "", 0));
@@ -182,4 +171,9 @@ export default async (req) => {
   return fout(404, "Onbekende vraag.");
 };
 
-export const config = { path: ["/api/viewer/*"] };
+export const config = {
+  path: ["/api/viewer/*"],
+  excludedPath: ["/api/viewer/aanmelden"], // eigen functie met strengere limiet
+  // Tegen massaal opvragen (bots): max. 300 vragen per minuut per IP. Een model van 400 MB = 100 delen.
+  rateLimit: { windowLimit: 300, windowSize: 60, aggregateBy: ["ip", "domain"] },
+};
