@@ -304,7 +304,7 @@ addEventListener('resize', maat); maat();
 // ---------- thema ----------
 function zetThema(licht) { document.body.classList.toggle('licht', licht); $('#thema').textContent = $('#startthema').textContent = licht ? 'Donker thema' : 'Licht thema'; $('#thema').textContent = licht ? 'Donker' : 'Licht';
   try { localStorage.setItem('niel3d-thema', licht ? 'licht' : 'donker'); } catch (e) {} }
-{ let t = null; try { t = localStorage.getItem('niel3d-thema'); } catch (e) {} zetThema(t === 'licht'); }
+{ let t = null; try { t = localStorage.getItem('niel3d-thema'); } catch (e) {} zetThema(t !== 'donker'); /* standaard licht, tenzij de bezoeker zelf donker koos */ }
 $('#thema').onclick = $('#startthema').onclick = () => zetThema(!document.body.classList.contains('licht'));
 
 // ---------- model ----------
