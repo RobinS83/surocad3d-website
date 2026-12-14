@@ -1,46 +1,59 @@
 // API van de beveiligde 3D-viewer.
 //
+// Een PROJECT is een reeks VERSIES van hetzelfde model (v1, v2, ...). Een klantlink hoort bij een project:
+// de klant ziet altijd de nieuwste zichtbare versie en kan oudere versies kiezen en vergelijken.
+// Opslag: modellen/<id>.json = één versie {id, project, versie, naam, bestand, grootte, delen, klaar, zichtbaar, gemaakt}
+//         (oude modellen zonder 'project' zijn v1 van een project met hun eigen id)
+//         links/<token> = {project (of oud: model), klant, gemaakt, vervalt}
+//
 // Publiek (met een geldige persoonlijke link ?l=...):
-//   GET  /api/viewer/link/:token             gegevens van het model achter de link
-//   GET  /api/viewer/model/:id/deel/:n?l=...  één deel van het modelbestand
+//   GET  /api/viewer/link/:token              project met de zichtbare versies (nieuwste eerst)
+//   GET  /api/viewer/model/:id/deel/:n?l=...   één deel van een versie van dat project
 // Beheerder (cookie na aanmelden):
-//   POST /api/viewer/aanmelden {wachtwoord}  ·  POST /api/viewer/afmelden  ·  GET /api/viewer/ik
-//   GET  /api/viewer/modellen                 modellen met hun links
-//   POST /api/viewer/modellen {naam, bestand, grootte}   nieuw model, daarna de delen opladen
-//   PUT  /api/viewer/modellen/:id/deel/:n     één deel opladen (ruwe bytes)
-//   POST /api/viewer/modellen/:id/klaar       model vrijgeven
-//   DELETE /api/viewer/modellen/:id           model, delen en links wissen
-//   GET  /api/viewer/model/:id                gegevens van een model (om het zelf te bekijken)
-//   POST /api/viewer/links {model, klant, dagen}   nieuwe persoonlijke link
-//   DELETE /api/viewer/links/:token           link intrekken
+//   POST /api/viewer/afmelden  ·  GET /api/viewer/ik
+//   GET  /api/viewer/modellen                  projecten met hun versies en links
+//   POST /api/viewer/modellen {naam, bestand, grootte, project?}   nieuwe versie (project = id van bestaand project) of nieuw project
+//   PUT  /api/viewer/modellen/:id/deel/:n      één deel opladen (ruwe bytes)
+//   POST /api/viewer/modellen/:id/klaar        versie vrijgeven
+//   PATCH /api/viewer/modellen/:id {zichtbaar} versie tonen aan of verbergen voor de klant
+//   DELETE /api/viewer/modellen/:id            versie wissen (laatste versie: ook de links)
+//   GET  /api/viewer/model/:id                 versie + alle versies van het project (om zelf te bekijken)
+//   POST /api/viewer/links {model, klant, dagen}   nieuwe link voor het project van dat model
+//   DELETE /api/viewer/links/:token            link intrekken
 import {
-  COOKIE_BEHEER, COOKIE_KLANT, DEEL_GROOTTE, isBeheerder, leesLink, onderteken, opslag,
-  wachtwoord, willekeurig, zetCookie,
+  COOKIE_BEHEER, COOKIE_KLANT, DEEL_GROOTTE, isBeheerder, leesLink, opslag, wachtwoord, willekeurig, zetCookie,
 } from "../shared/viewer.mjs";
 
-const MAX_GROOTTE = 2 * 1024 ** 3; // 2 GB per model
+const MAX_GROOTTE = 2 * 1024 ** 3; // 2 GB per versie
 const json = (data, status = 200, extra = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extra } });
 const fout = (status, melding) => json({ fout: melding }, status);
 const geldigId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(id);
-const publiekModel = (m) => ({ id: m.id, naam: m.naam, bestand: m.bestand, grootte: m.grootte, delen: m.delen, gemaakt: m.gemaakt });
+const projectVan = (m) => m.project || m.id;
+const versieInfo = (m) => ({ id: m.id, versie: m.versie || 1, naam: m.naam, bestand: m.bestand, grootte: m.grootte, delen: m.delen, gemaakt: m.gemaakt });
+const zichtbaar = (m) => m.klaar && m.zichtbaar !== false;
 
 async function leesModel(id) {
   if (!geldigId(id)) return null;
   return opslag().get(`modellen/${id}.json`, { type: "json" });
 }
-
-async function allesVanModel(id) {
+async function alleModellen() {
   const s = opslag();
-  const { blobs } = await s.list({ prefix: `delen/${id}/` });
+  const { blobs } = await s.list({ prefix: "modellen/" });
+  return (await Promise.all(blobs.map((b) => s.get(b.key, { type: "json" })))).filter(Boolean);
+}
+async function versiesVan(project) {
+  return (await alleModellen()).filter((m) => projectVan(m) === project).sort((a, b) => (b.versie || 1) - (a.versie || 1));
+}
+async function delenVan(id) {
+  const { blobs } = await opslag().list({ prefix: `delen/${id}/` });
   return blobs.map((b) => b.key);
 }
-
 async function alleLinks() {
   const s = opslag();
   const { blobs } = await s.list({ prefix: "links/" });
   const links = await Promise.all(blobs.map(async (b) => ({ token: b.key.slice(6), ...(await s.get(b.key, { type: "json" })) })));
-  return links.filter((l) => l.model);
+  return links.filter((l) => l.project || l.model).map((l) => ({ ...l, project: l.project || l.model }));
 }
 
 export default async (req) => {
@@ -61,30 +74,33 @@ export default async (req) => {
   const beheer = await isBeheerder(req);
   if (pad[0] === "ik" && m === "GET") return json({ beheer });
 
-  // ---------- klant: model achter een link ----------
+  // ---------- klant: project achter een link ----------
   if (pad[0] === "link" && pad[1] && m === "GET") {
     const link = await leesLink(pad[1]);
-    const model = link && (await leesModel(link.model));
-    if (!model || !model.klaar) return fout(404, "Deze link is niet (meer) geldig.");
-    return json(publiekModel(model));
+    if (!link) return fout(404, "Deze link is niet (meer) geldig.");
+    const versies = (await versiesVan(link.project || link.model)).filter(zichtbaar);
+    if (!versies.length) return fout(404, "Deze link is niet (meer) geldig.");
+    return json({ ...versieInfo(versies[0]), versies: versies.map(versieInfo) });
   }
 
-  // ---------- model downloaden (klant met link of beheerder) ----------
+  // ---------- versie downloaden (klant met link of beheerder) ----------
   if (pad[0] === "model" && pad[1] && m === "GET") {
     const model = await leesModel(pad[1]);
     if (!model || !model.klaar) return fout(404, "Model niet gevonden.");
     if (!beheer) {
       const link = await leesLink(url.searchParams.get("l"));
-      if (!link || link.model !== model.id) return fout(403, "Geen toegang.");
+      if (!link || (link.project || link.model) !== projectVan(model) || !zichtbaar(model)) return fout(403, "Geen toegang.");
     }
-    if (pad.length === 2) return json(publiekModel(model));
+    if (pad.length === 2) {
+      const versies = (await versiesVan(projectVan(model))).filter((v) => v.klaar && (beheer || zichtbaar(v)));
+      return json({ ...versieInfo(model), versies: versies.map(versieInfo) });
+    }
     if (pad[2] === "deel" && /^\d+$/.test(pad[3] || "")) {
       const n = Number(pad[3]);
       if (n >= model.delen) return fout(404, "Deel bestaat niet.");
       const data = await s.get(`delen/${model.id}/${n}`, { type: "arrayBuffer" });
       if (!data) return fout(404, "Deel ontbreekt.");
-      // Een deel verandert nooit (nieuw model = nieuw id): de browser mag het bewaren, zodat een klant
-      // die het model opnieuw opent het niet opnieuw downloadt. Dat spaart bandbreedte (Netlify-credits).
+      // Een deel verandert nooit (nieuwe versie = nieuw id): de browser mag het bewaren. Spaart bandbreedte.
       return new Response(data, { headers: { "content-type": "application/octet-stream", "cache-control": "private, max-age=2592000, immutable" } });
     }
     return fout(404, "Onbekende vraag.");
@@ -95,27 +111,33 @@ export default async (req) => {
 
   if (pad[0] === "modellen") {
     if (pad.length === 1 && m === "GET") {
-      const { blobs } = await s.list({ prefix: "modellen/" });
-      const modellen = (await Promise.all(blobs.map((b) => s.get(b.key, { type: "json" })))).filter(Boolean);
-      const links = await alleLinks();
-      modellen.sort((a, b) => b.gemaakt - a.gemaakt);
-      return json({
-        deelGrootte: DEEL_GROOTTE,
-        modellen: modellen.map((x) => ({ ...x, links: links.filter((l) => l.model === x.id).sort((a, b) => b.gemaakt - a.gemaakt) })),
-      });
+      const modellen = await alleModellen(), links = await alleLinks(), per = new Map();
+      for (const x of modellen) { const p = projectVan(x); if (!per.has(p)) per.set(p, []); per.get(p).push({ ...x, versie: x.versie || 1, zichtbaar: x.zichtbaar !== false }); }
+      const projecten = [...per].map(([id, versies]) => {
+        versies.sort((a, b) => b.versie - a.versie);
+        return { id, naam: versies[0].naam, laatst: Math.max(...versies.map((v) => v.gemaakt)), versies,
+          links: links.filter((l) => l.project === id).sort((a, b) => b.gemaakt - a.gemaakt) };
+      }).sort((a, b) => b.laatst - a.laatst);
+      return json({ deelGrootte: DEEL_GROOTTE, projecten });
     }
     if (pad.length === 1 && m === "POST") {
       let b = {};
       try { b = await req.json(); } catch {}
-      const naam = String(b.naam || "").trim().slice(0, 120);
       const bestand = String(b.bestand || "").trim().slice(0, 200);
       const grootte = Number(b.grootte);
       const ext = bestand.split(".").pop().toLowerCase();
+      let project = null, versie = 1, naam = String(b.naam || "").trim().slice(0, 120);
+      if (b.project) {
+        const versies = await versiesVan(String(b.project));
+        if (!versies.length) return fout(400, "Dat project bestaat niet meer.");
+        project = String(b.project); versie = Math.max(...versies.map((v) => v.versie || 1)) + 1; naam = naam || versies[0].naam;
+      }
       if (!naam) return fout(400, "Geef het model een naam.");
       if (!["glb", "gltf", "ifc", "fbx", "obj"].includes(ext)) return fout(400, "Enkel glb, gltf, ifc, fbx of obj.");
       if (!(grootte > 0 && grootte <= MAX_GROOTTE)) return fout(400, "Het bestand is leeg of groter dan 2 GB.");
-      const model = { id: willekeurig(12), naam, bestand, grootte, delen: Math.ceil(grootte / DEEL_GROOTTE), klaar: false, gemaakt: Date.now() };
-      await s.setJSON(`modellen/${model.id}.json`, model);
+      const id = willekeurig(12);
+      const model = { id, project: project || id, versie, naam, bestand, grootte, delen: Math.ceil(grootte / DEEL_GROOTTE), klaar: false, zichtbaar: true, gemaakt: Date.now() };
+      await s.setJSON(`modellen/${id}.json`, model);
       return json({ ...model, deelGrootte: DEEL_GROOTTE }, 201);
     }
     const model = await leesModel(pad[1]);
@@ -130,16 +152,27 @@ export default async (req) => {
       return json({ ok: true });
     }
     if (pad[2] === "klaar" && m === "POST") {
-      const aanwezig = await allesVanModel(model.id);
+      const aanwezig = await delenVan(model.id);
       if (aanwezig.length !== model.delen) return fout(400, `Er zijn ${aanwezig.length} van ${model.delen} delen opgeladen.`);
       await s.setJSON(`modellen/${model.id}.json`, { ...model, klaar: true });
       return json({ ok: true });
     }
+    if (pad.length === 2 && m === "PATCH") {
+      let b = {};
+      try { b = await req.json(); } catch {}
+      await s.setJSON(`modellen/${model.id}.json`, { ...model, zichtbaar: b.zichtbaar !== false });
+      return json({ ok: true });
+    }
     if (pad.length === 2 && m === "DELETE") {
-      const sleutels = await allesVanModel(model.id);
-      const links = (await alleLinks()).filter((l) => l.model === model.id);
-      await Promise.all([...sleutels.map((k) => s.delete(k)), ...links.map((l) => s.delete("links/" + l.token))]);
+      const project = projectVan(model);
+      const sleutels = await delenVan(model.id);
+      await Promise.all(sleutels.map((k) => s.delete(k)));
       await s.delete(`modellen/${model.id}.json`);
+      // Was dit de laatste versie van het project, dan vervallen ook de links.
+      if (!(await versiesVan(project)).length) {
+        const links = (await alleLinks()).filter((l) => l.project === project);
+        await Promise.all(links.map((l) => s.delete("links/" + l.token)));
+      }
       return json({ ok: true });
     }
   }
@@ -152,7 +185,7 @@ export default async (req) => {
       if (!model || !model.klaar) return fout(400, "Kies een opgeladen model.");
       const dagen = Number(b.dagen) || 0;
       const link = {
-        model: model.id,
+        project: projectVan(model),
         klant: String(b.klant || "").trim().slice(0, 120) || "Zonder naam",
         gemaakt: Date.now(),
         vervalt: dagen > 0 ? Date.now() + dagen * 86_400_000 : null,

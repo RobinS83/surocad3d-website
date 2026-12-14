@@ -163,6 +163,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
   </div>
   <div id="rol">
     <div class="label"><i style="background:var(--cyaan)"></i>Model</div>
+    <div id="versiedeel" style="display:none;padding:0 4px 8px"><select id="versiekeuze" title="Kies een versie van dit model" style="width:100%;padding:6px 10px"></select></div>
     <div style="padding:0 4px 8px"><select id="modelkeuze" title="Wissel tussen de geopende modellen" style="width:100%;padding:6px 10px"></select></div>
     <div class="pillen" style="align-items:center"><button class="pil" id="open">Model openen …</button>
       <select id="eenheid" title="Eenheid van het bestand"><option value="m">meter</option><option value="cm">cm</option><option value="mm">mm</option><option value="voet">voet</option><option value="duim">duim</option></select>
@@ -186,6 +187,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
     <div class="noot">Zet fases aan of uit en combineer ze vrij. Snel: <span class="snel" data-v="bestaand">bestaande toestand</span> · <span class="snel" data-v="nieuw">nieuwe toestand</span> · <span class="snel" data-v="alles">alles</span></div></div>
 
     <div id="vgldeel" style="display:none"><div class="label"><i style="background:var(--cyaan)"></i>Versies vergelijken</div>
+    <div id="vglonline" style="display:none;padding:0 4px 8px"><div style="display:flex;gap:6px"><select id="vglversie" title="Versie om mee te vergelijken" style="flex:1;padding:6px 10px"></select><button class="pil aan" id="vglgo">Vergelijk</button></div></div>
     <div class="pillen"><button class="pil" id="vglstart">Vergelijk met oudere versie …</button><button class="pil" id="vglstop" style="display:none">Stop vergelijken</button></div>
     <div class="pillen" id="vglknoppen"></div>
     <div class="noot" id="vglnoot">Het geopende model is de nieuwe versie. Kies het bestand van de oudere versie; elementen worden gekoppeld via hun Revit-id (glb uit de Revit-knop) of GlobalId (IFC).</div></div>
@@ -528,7 +530,7 @@ function vglKnoppen() {
 }
 function stopVergelijk() {
   if (!vgl) return; if (vgl.weg && houder) houder.remove(vgl.weg); vgl = null; elementen.forEach(e => e.vgl = null);
-  $('#vglstop').style.display = 'none'; $('#vglstart').style.display = ''; $('#vglnoot').style.display = ''; vglKnoppen(); pasToe(); }
+  $('#vglstop').style.display = 'none'; $('#vglstart').style.display = ''; $('#vglnoot').style.display = ''; vglKnoppen(); pasToe(); if (typeof toonVersies === 'function') toonVersies(); }
 async function vergelijk(file) {
   const ext = file.name.split('.').pop().toLowerCase(); toonLaad('Oudere versie “' + file.name + '” wordt vergeleken …');
   try {
@@ -551,11 +553,13 @@ async function vergelijk(file) {
     for (const [k, o] of oud) if (!gezien.has(k)) { houd.add(o.obj); tel.verwijderd++; }
     root.traverse(o => { if (!o.isMesh) return; let p = o; while (p && p !== root && !houd.has(p)) p = p.parent; o.visible = p !== root && !!p; if (o.visible) { if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); o.material = matVglWeg; } });
     weg.add(root); houder.add(weg); vgl = {tel, weg}; weg.visible = vglAan.verwijderd;
-    $('#vglstop').style.display = ''; $('#vglstart').style.display = 'none'; $('#vglnoot').style.display = 'none';
+    $('#vglstop').style.display = ''; $('#vglstart').style.display = 'none'; $('#vglnoot').style.display = 'none'; $('#vglonline').style.display = 'none';
     vglKnoppen(); pasToe(); verbergLaad();
   } catch (e) { console.error(e); toonLaad('Vergelijken mislukt: ' + (e.message || e), true); }
 }
 $('#vglstart').onclick = () => $('#vglbestand').click();
+$('#vglgo').onclick = async () => { const v = online && online.versies.find(x => x.id === $('#vglversie').value); if (!v) return;
+  try { await vergelijk(await haalVersie(v, 'Versie v' + v.versie + ' wordt opgehaald om te vergelijken')); } catch (e) { toonLaad('Vergelijken mislukt: ' + (e.message || e), true); } };
 $('#vglstop').onclick = stopVergelijk;
 $('#vglbestand').onchange = ev => { if (ev.target.files[0]) vergelijk(ev.target.files[0]); ev.target.value = ''; };
 function fases() {
@@ -959,6 +963,43 @@ window.__niel = {scene, elementen, meshes, kies, kijk, totaal, shopBox, camera, 
 
 // ---------- SuRoCAD-website: model openen via persoonlijke link (?l=...) of als beheerder (?model=...) ----------
 const API = '/api/viewer/';
+// Versies van het project op de server (bij een klantlink of ?model=...).
+let online = null;
+const MBt = n => (n / 1048576).toFixed(1).replace('.', ',');
+async function haalVersie(v, tekst) {
+  const delen = new Array(v.delen); let binnen = 0, volgende = 0;
+  const toon = () => toonLaad(tekst + ' … ' + MBt(binnen) + ' van ' + MBt(v.grootte) + ' MB');
+  toon();
+  const werker = async () => { while (volgende < v.delen) { const n = volgende++;
+    for (let poging = 1; ; poging++) { try {
+        const d = await fetch(API + 'model/' + encodeURIComponent(v.id) + '/deel/' + n + online.sleutel, {credentials: 'same-origin'});
+        if (!d.ok) throw new Error('download onderbroken (' + d.status + ')');
+        delen[n] = await d.arrayBuffer(); binnen += delen[n].byteLength; toon(); break;
+      } catch (e) { if (poging >= 3) throw e; await new Promise(z => setTimeout(z, 1000 * poging)); } } } };
+  await Promise.all([werker(), werker(), werker(), werker()]);
+  const ext = (v.bestand.split('.').pop() || 'glb').toLowerCase();
+  return new File(delen, v.naam + (online.versies.length > 1 ? ' v' + v.versie : '') + '.' + ext, {lastModified: v.gemaakt || Date.now()});
+}
+const versieLabel = v => 'v' + v.versie + ' · ' + new Date(v.gemaakt).toLocaleDateString('nl-BE', {day: 'numeric', month: 'short', year: 'numeric'});
+async function openVersie(id) {
+  const v = online.versies.find(x => x.id === id); if (!v) return;
+  online.huidig = id;
+  await laadBestand(await haalVersie(v, '“' + v.naam + '” ' + (online.versies.length > 1 ? 'v' + v.versie + ' ' : '') + 'wordt gedownload'));
+  toonVersies();
+}
+function toonVersies() {
+  if (!online || online.versies.length < 2) { $('#versiedeel').style.display = 'none'; $('#vglonline').style.display = 'none'; return; }
+  const K = $('#versiekeuze'); K.innerHTML = '';
+  online.versies.forEach((v, i) => { const o = document.createElement('option'); o.value = v.id; o.textContent = versieLabel(v) + (i === 0 ? ' (nieuwste)' : ''); K.append(o); });
+  K.value = online.huidig; $('#versiedeel').style.display = ''; $('#modelkeuze').style.display = 'none'; // versies vervangen de sessielijst
+  K.onchange = () => openVersie(K.value).catch(e => toonLaad('Laden mislukt: ' + (e.message || e), true));
+  // vergelijken met een andere versie van de server
+  const andere = online.versies.filter(v => v.id !== online.huidig), V = $('#vglversie'); V.innerHTML = '';
+  andere.forEach(v => { const o = document.createElement('option'); o.value = v.id; o.textContent = versieLabel(v); V.append(o); });
+  const i = online.versies.findIndex(v => v.id === online.huidig), vorige = online.versies[i + 1] || andere[0];
+  V.value = vorige.id; $('#vglonline').style.display = andere.length ? '' : 'none';
+  $('#vglstart').textContent = 'Vergelijk met bestand …';
+}
 setTimeout(async () => {
   const q = new URLSearchParams(location.search), link = q.get('l'), modelId = q.get('model');
   if (!link) fetch(API + 'ik', {credentials: 'same-origin'}).then(r => r.ok ? r.json() : {}).then(ik => {
@@ -966,24 +1007,14 @@ setTimeout(async () => {
     a.className = 'pil'; a.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:30;padding:5px 14px;color:var(--tekst);text-decoration:none;border:1px solid var(--rand2);border-radius:99px;background:var(--glas);font-size:12px';
     document.body.append(a); }).catch(() => {});
   if (!link && !modelId) return;
-  const MB = n => (n / 1048576).toFixed(1).replace('.', ',');
+  const sleutel = link ? '?l=' + encodeURIComponent(link) : '';
   try {
     toonLaad('Model wordt opgehaald …');
     const r = await fetch(link ? API + 'link/' + encodeURIComponent(link) : API + 'model/' + encodeURIComponent(modelId), {credentials: 'same-origin'});
     if (!r.ok) throw new Error(r.status === 404 || r.status === 403 ? 'deze link is niet (meer) geldig. Neem contact op met SuRoCAD 3D.' : 'de server antwoordt niet (' + r.status + ')');
-    const m = await r.json(), sleutel = link ? '?l=' + encodeURIComponent(link) : '';
-    const delen = new Array(m.delen); let binnen = 0, volgende = 0;
-    const toon = () => toonLaad('“' + m.naam + '” wordt gedownload … ' + MB(binnen) + ' van ' + MB(m.grootte) + ' MB');
-    toon();
-    const werker = async () => { while (volgende < m.delen) { const n = volgende++;
-      for (let poging = 1; ; poging++) { try {
-          const d = await fetch(API + 'model/' + encodeURIComponent(m.id) + '/deel/' + n + sleutel, {credentials: 'same-origin'});
-          if (!d.ok) throw new Error('download onderbroken (' + d.status + ')');
-          delen[n] = await d.arrayBuffer(); binnen += delen[n].byteLength; toon(); break;
-        } catch (e) { if (poging >= 3) throw e; await new Promise(z => setTimeout(z, 1000 * poging)); } } } };
-    await Promise.all([werker(), werker(), werker(), werker()]);
-    const ext = (m.bestand.split('.').pop() || 'glb').toLowerCase();
-    await laadBestand(new File(delen, m.naam + '.' + ext, {lastModified: m.gemaakt || Date.now()}));
+    const m = await r.json();
+    online = {sleutel, versies: m.versies && m.versies.length ? m.versies : [m]};
+    await openVersie(m.id);
   } catch (e) { console.error(e); toonLaad('Het model kon niet geladen worden: ' + (e.message || e), true); }
 }, 0);
 </script>

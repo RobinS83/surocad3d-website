@@ -48,6 +48,11 @@ button:disabled{opacity:.5;cursor:default}
 .nieuwlink{display:none;gap:.6rem;align-items:end;flex-wrap:wrap;margin-top:.8rem;background:var(--kaart2);border-radius:8px;padding:.8rem}
 .nieuwlink>div{flex:1;min-width:160px}
 .leeg{color:var(--zacht);font-size:.9rem}
+.versie{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;font-size:.85rem;padding:.45rem .2rem;border-bottom:1px dashed var(--rand2)}
+.versie .nr{font-weight:700;color:var(--goud2);min-width:2.2rem}.versie .info{color:var(--zacht);flex:1;min-width:180px}
+.versie label{display:flex;align-items:center;gap:.35rem;margin:0;font-size:.8rem;color:var(--grijs);cursor:pointer}
+.versie.verborgen .nr,.versie.verborgen .info{opacity:.5}
+.sub{font-size:.7rem;letter-spacing:.15em;text-transform:uppercase;color:var(--zacht);margin:.9rem 0 .3rem}
 #aanmelden{max-width:420px;margin:8vh auto 0}
 @media(max-width:640px){.rij{grid-template-columns:1fr}header{padding:1rem}}
 </style>
@@ -75,12 +80,15 @@ button:disabled{opacity:.5;cursor:default}
 
   <div id="beheer" style="display:none;display:none;flex-direction:column;gap:1.5rem">
     <section class="kaart">
-      <div class="kop">Nieuw model</div>
-      <h2>Model opladen</h2>
-      <p class="uitleg">Het model wordt afgeschermd bewaard. Enkel jij en klanten met een link naar dit model kunnen het openen. Formaten: glb (aanbevolen, uit de knop “Model naar viewer”), ifc, gltf, fbx, obj.</p>
+      <div class="kop">Opladen</div>
+      <h2>Model of nieuwe versie opladen</h2>
+      <p class="uitleg">Kies <b>Nieuw project</b> voor een nieuw model, of kies een bestaand project om er een <b>nieuwe versie</b> van op te laden. Klanten met een link naar dat project zien dan automatisch de nieuwe versie en kunnen ze vergelijken met de vorige. Formaten: glb (aanbevolen, uit de knop “Model naar viewer”), ifc, gltf, fbx, obj.</p>
       <form id="oplaadform">
         <div class="rij">
-          <div><label for="naam">Naam die de klant ziet</label><input type="text" id="naam" placeholder="bv. Woning Peeters · ontwerp v2" required maxlength="120"></div>
+          <div><label for="project">Hoort bij</label><select id="project"><option value="">Nieuw project</option></select></div>
+          <div id="naamvak"><label for="naam">Naam die de klant ziet</label><input type="text" id="naam" placeholder="bv. Woning Peeters" maxlength="120"></div>
+        </div>
+        <div class="rij">
           <div><label for="bestand">Bestand</label><input type="file" id="bestand" accept=".glb,.gltf,.ifc,.fbx,.obj" required></div>
         </div>
         <button type="submit" id="oplaadknop">Opladen</button>
@@ -90,9 +98,9 @@ button:disabled{opacity:.5;cursor:default}
     </section>
 
     <section class="kaart">
-      <div class="kop">Modellen en klantlinks</div>
+      <div class="kop">Projecten, versies en klantlinks</div>
       <h2>Overzicht</h2>
-      <p class="uitleg">Maak per klant een eigen link. Een link openen = meteen het model in de viewer. Trek een link in en hij werkt onmiddellijk niet meer.</p>
+      <p class="uitleg">Een klantlink hoort bij een project: de klant ziet altijd de nieuwste versie die “zichtbaar voor klant” staat, en kan oudere versies kiezen en vergelijken. Trek een link in en hij werkt onmiddellijk niet meer.</p>
       <div id="lijst"><p class="leeg">Laden …</p></div>
     </section>
   </div>
@@ -128,27 +136,44 @@ async function kopieer(tekst, knop) {
   catch { prompt('Kopieer deze link:', tekst); }
 }
 
+let projecten = [];
 async function laadLijst() {
   const L = $('#lijst');
   try {
-    const {modellen} = await vraag('modellen');
+    projecten = (await vraag('modellen')).projecten;
+    const P = $('#project'), keuze = P.value; P.innerHTML = '<option value="">Nieuw project</option>';
+    projecten.forEach(p => P.append(el('option', {value: p.id}, p.naam + ' (nu v' + p.versies[0].versie + ')'))); P.value = keuze; P.onchange();
     L.innerHTML = '';
-    if (!modellen.length) { L.append(el('p', {class: 'leeg'}, 'Nog geen modellen. Laad hierboven je eerste model op.')); return; }
-    for (const m of modellen) L.append(modelBlok(m));
+    if (!projecten.length) { L.append(el('p', {class: 'leeg'}, 'Nog geen modellen. Laad hierboven je eerste model op.')); return; }
+    for (const p of projecten) L.append(projectBlok(p));
   } catch (e) { L.innerHTML = ''; L.append(el('p', {class: 'melding fout'}, e.message)); }
 }
+$('#project').onchange = () => { const nieuw = !$('#project').value; $('#naamvak').style.display = nieuw ? '' : 'none'; $('#naam').required = nieuw; };
 
-function modelBlok(m) {
-  const blok = el('div', {class: 'model'});
-  const status = m.klaar ? '' : ' · onvolledig opgeladen';
+function projectBlok(p) {
+  const blok = el('div', {class: 'model'}), laatste = p.versies.find(v => v.klaar);
   blok.append(el('div', {class: 'model-kop'},
-    el('b', {}, m.naam), el('span', {}, m.bestand + ' · ' + MB(m.grootte) + ' · ' + datum(m.gemaakt) + status), el('div', {class: 'ruimte'}),
-    ...(m.klaar ? [el('a', {class: 'knop licht klein', href: '/viewer/?model=' + encodeURIComponent(m.id), target: '_blank'}, 'Bekijken'),
-      el('button', {class: 'klein', onclick: () => { nl.style.display = nl.style.display === 'flex' ? 'none' : 'flex'; nl.querySelector('input').focus(); }}, '+ Klantlink')] : []),
-    el('button', {class: 'gevaar klein', onclick: async () => {
-      if (!confirm('Model “' + m.naam + '” en al zijn klantlinks definitief wissen?')) return;
-      try { await vraag('modellen/' + m.id, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Wissen')));
+    el('b', {}, p.naam), el('span', {}, p.versies.length + (p.versies.length === 1 ? ' versie' : ' versies') + ' · laatst ' + datum(p.laatst)), el('div', {class: 'ruimte'}),
+    ...(laatste ? [el('button', {class: 'klein', onclick: () => { nl.style.display = nl.style.display === 'flex' ? 'none' : 'flex'; nl.querySelector('input').focus(); }}, '+ Klantlink'),
+      el('button', {class: 'licht klein', onclick: () => { $('#project').value = p.id; $('#project').onchange(); $('#bestand').click(); scrollTo({top: 0, behavior: 'smooth'}); }}, '+ Nieuwe versie')] : [])));
 
+  // versies
+  blok.append(el('div', {class: 'sub'}, 'Versies'));
+  for (const v of p.versies) {
+    const vink = el('input', {type: 'checkbox'}); vink.checked = v.zichtbaar;
+    vink.onchange = async () => { try { await vraag('modellen/' + v.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({zichtbaar: vink.checked})}); laadLijst(); } catch (e) { alert(e.message); } };
+    blok.append(el('div', {class: 'versie' + (v.zichtbaar ? '' : ' verborgen')},
+      el('span', {class: 'nr'}, 'v' + v.versie),
+      el('span', {class: 'info'}, v.bestand + ' · ' + MB(v.grootte) + ' · ' + datum(v.gemaakt) + (v.klaar ? '' : ' · onvolledig opgeladen')),
+      ...(v.klaar ? [el('label', {title: 'Zichtbaar voor klanten met een link naar dit project'}, vink, 'zichtbaar voor klant'),
+        el('a', {class: 'knop licht klein', href: '/viewer/?model=' + encodeURIComponent(v.id), target: '_blank'}, 'Bekijken')] : []),
+      el('button', {class: 'gevaar klein', onclick: async () => {
+        const laatsteVersie = p.versies.length === 1;
+        if (!confirm('Versie v' + v.versie + ' van “' + p.naam + '” wissen?' + (laatsteVersie ? ' Dit is de enige versie: ook de klantlinks vervallen.' : ''))) return;
+        try { await vraag('modellen/' + v.id, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Wissen')));
+  }
+
+  // nieuwe link
   const klant = el('input', {type: 'text', placeholder: 'bv. Jan Peeters', maxlength: '120'});
   const dagen = el('select', {}, el('option', {value: '0'}, 'Geen vervaldatum'), el('option', {value: '30'}, '30 dagen'), el('option', {value: '90'}, '90 dagen'), el('option', {value: '365'}, '1 jaar'));
   const nl = el('div', {class: 'nieuwlink'},
@@ -156,37 +181,39 @@ function modelBlok(m) {
     el('div', {style: 'max-width:200px'}, el('label', {}, 'Geldig'), dagen),
     el('button', {class: 'klein', onclick: async ev => {
       ev.target.disabled = true;
-      try { const r = await vraag('links', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({model: m.id, klant: klant.value, dagen: +dagen.value})});
+      try { const r = await vraag('links', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({model: laatste.id, klant: klant.value, dagen: +dagen.value})});
         try { await navigator.clipboard.writeText(r.url); } catch {}
         await laadLijst(); }
       catch (e) { alert(e.message); ev.target.disabled = false; } }}, 'Link maken en kopiëren'));
   blok.append(nl);
 
+  // links
+  blok.append(el('div', {class: 'sub'}, 'Klantlinks'));
   const links = el('div', {class: 'links'});
-  for (const l of m.links || []) {
+  for (const l of p.links || []) {
     const url = location.origin + (l.token.length <= 12 ? '/v/' : '/viewer/?l=') + l.token;
     const vervallen = l.vervalt && l.vervalt < Date.now();
     const info = 'gemaakt ' + datum(l.gemaakt) + ' · ' + (l.vervalt ? (vervallen ? 'vervallen op ' : 'geldig tot ') + datum(l.vervalt) : 'geen vervaldatum');
-    const kopKnop = el('button', {class: 'licht klein', onclick: ev => kopieer(url, ev.target)}, 'Link kopiëren');
     links.append(el('div', {class: 'link' + (vervallen ? ' vervallen' : '')},
-      el('span', {class: 'klant'}, l.klant), el('span', {class: 'info'}, info), kopKnop,
+      el('span', {class: 'klant'}, l.klant), el('span', {class: 'info'}, info),
+      el('button', {class: 'licht klein', onclick: ev => kopieer(url, ev.target)}, 'Link kopiëren'),
       el('a', {class: 'knop licht klein', href: url, target: '_blank'}, 'Test'),
       el('button', {class: 'gevaar klein', onclick: async () => {
         if (!confirm('Link voor “' + l.klant + '” intrekken? Hij werkt daarna niet meer.')) return;
         try { await vraag('links/' + l.token, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Intrekken')));
   }
-  if (m.klaar && !(m.links || []).length) links.append(el('p', {class: 'leeg', style: 'font-size:.82rem'}, 'Nog geen klantlinks voor dit model.'));
+  if (!(p.links || []).length) links.append(el('p', {class: 'leeg', style: 'font-size:.82rem'}, 'Nog geen klantlinks voor dit project.'));
   blok.append(links);
   return blok;
 }
 
 $('#oplaadform').onsubmit = async ev => {
   ev.preventDefault();
-  const f = $('#bestand').files[0], naam = $('#naam').value.trim(), M = $('#oplaadmelding'), B = $('#oplaadbalk'), knop = $('#oplaadknop');
+  const f = $('#bestand').files[0], naam = $('#naam').value.trim(), project = $('#project').value, M = $('#oplaadmelding'), B = $('#oplaadbalk'), knop = $('#oplaadknop');
   if (!f) return;
   knop.disabled = true; M.className = 'melding'; B.style.display = 'block'; B.firstElementChild.style.width = '0';
   try {
-    const m = await vraag('modellen', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam, bestand: f.name, grootte: f.size})});
+    const m = await vraag('modellen', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam, project, bestand: f.name, grootte: f.size})});
     let klaar = 0, volgende = 0;
     const toon = () => { B.firstElementChild.style.width = (klaar / m.delen * 100) + '%'; M.textContent = 'Opladen … ' + klaar + ' van ' + m.delen + ' delen (' + MB(Math.min(f.size, klaar * m.deelGrootte)) + ' van ' + MB(f.size) + ')'; };
     toon();
@@ -196,7 +223,7 @@ $('#oplaadform').onsubmit = async ev => {
       klaar++; toon(); } };
     await Promise.all([werker(), werker(), werker()]);
     await vraag('modellen/' + m.id + '/klaar', {method: 'POST'});
-    M.className = 'melding ok'; M.textContent = '“' + naam + '” is opgeladen. Maak hieronder een klantlink.';
+    M.className = 'melding ok'; M.textContent = project ? '“' + m.naam + '” v' + m.versie + ' is opgeladen. Klanten met een link zien deze versie meteen.' : '“' + m.naam + '” is opgeladen. Maak hieronder een klantlink.';
     $('#oplaadform').reset(); laadLijst();
   } catch (e) { M.className = 'melding fout'; M.textContent = 'Opladen mislukt: ' + e.message; laadLijst(); }
   finally { knop.disabled = false; setTimeout(() => B.style.display = 'none', 1200); }
