@@ -192,7 +192,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 
     <div class="label"><i style="background:var(--cyaan)"></i>Uit elkaar</div>
     <div class="snede"><span>Explosie</span><b id="explode-h">uit</b><input id="explode" type="range" min="0" max="200" value="0"></div>
-    <div class="noot">Tot 100 %: alles schuift uit elkaar vanaf het punt waar je naar kijkt. Verder: elke discipline komt op een eigen laag, gestapeld van laag naar hoog.</div>
+    <div class="noot">Tot 100 %: alles schuift uit elkaar vanaf het punt waar je naar kijkt. Verder: elke categorie (muren, deuren, vloeren …) komt samen in een eigen blok, met de naam erboven.</div>
     <div class="label"><i style="background:var(--paars)"></i>Kleuren</div>
     <div class="pillen" id="kleur">
       <button class="pil aan" data-m="mat">Materiaal</button>
@@ -330,6 +330,8 @@ const EENHEID = {m: 1, cm: .01, mm: .001, voet: .3048, duim: .0254}; let houder 
 function pasMaat() { if (!houder) return; houder.scale.setScalar(EENHEID[$('#eenheid').value] || 1); houder.rotation.x = $('#zop').checked ? -Math.PI / 2 : 0; houder.updateMatrixWorld(true); }
 function wisModel() { stop(); kies(null); if (houder) scene.remove(houder); if (sloopGroep) scene.remove(sloopGroep); houder = sloopGroep = null;
   meshes.length = 0; elementen.length = 0; ploeg.clear(); werkers.length = 0; aanFilter = null; zoekSet = null; $('#zoek').value = ''; $('#zoekres').textContent = ''; groepAan.fill(true); niveauFilter = null; snedenUit(); }
+// IFCWALLSTANDARDCASE -> Wall, IFCFLOWSEGMENT -> Flow segment
+function ifcNaam(k) { const t = k.replace(/^IFC/, '').replace(/STANDARDCASE$|ELEMENTEDCASE$/, '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); }
 // IFC lezen met web-ifc: geometrie, kleur, naam, klasse en GlobalId per element
 const IFC_CDN = new URL('lib/', document.baseURI).href;
 const IFC_GROEP = [[/^IFCWALL|^IFCCURTAINWALL$/, 'Wanden'], [/^IFCSLAB/, 'Vloeren'], [/^IFCROOF|^IFCBEAM|^IFCCOLUMN|^IFCMEMBER|^IFCFOOTING|^IFCPILE|^IFCSTAIR|^IFCRAMP|^IFCRAILING/, 'Dak en structuur'],
@@ -360,7 +362,7 @@ async function leesIfc(buf) {
     const g = new THREE.Group(); g.name = naam || klasse || 'Element'; let gi = groepVan(g.name);
     if (gi === iOv) { const r = IFC_GROEP.find(x => x[0].test(klasse)); if (r) gi = D.groepen.findIndex(q => q[0] === r[1]); }
     const niv = bouwlaag.get(fm.expressID) || '';
-    g.userData.groep = gi; g.userData.id = tag; g.userData.niv = niv; g.userData.info = [['IFC-klasse', klasse], ['GlobalId', guid], ['Niveau', niv]];
+    g.userData.groep = gi; g.userData.id = tag; g.userData.niv = niv; g.userData.klasse = klasse; g.userData.info = [['IFC-klasse', klasse], ['GlobalId', guid], ['Niveau', niv]];
     for (let i = 0; i < fm.geometries.size(); i++) { const pg = fm.geometries.get(i), geo = api.GetGeometry(id, pg.geometryExpressID);
       const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize()), ix = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
       if (ix.length) { const ib = new THREE.InterleavedBuffer(new Float32Array(v), 6), bg = new THREE.BufferGeometry();
@@ -427,7 +429,7 @@ function opbouw(root) {
         : [u.groep >= 0 ? u.groep : groepVan(naam), -1, D.leeg ? 0 : 2]);
       if (isRS) u.info = [['Categorie', u.catn], ['Mark', u.mark], ['Niveau', u.niv], ['Gemaakt in', D.rs.fasen && D.rs.fasen[u.fc]], ['Gesloopt in', u.fd >= 0 && D.rs.fasen ? D.rs.fasen[u.fd] : ''], ['Gekoppeld model', u.link]];
       const m = naam.match(/\[(\d+)\]/); const kaal = naam.replace(/\s*\[\d+\].*$/, '');
-      e = {naam, kaal, niv: u.niv ? String(u.niv) : '', info: ou && ou.userData.info || null, id: m ? m[1] : ou && ou.userData.id || '', g: ga[0], a: ga[1], f: ga[2] ?? 2, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: naam.toLowerCase()};
+      e = {naam, kaal, niv: u.niv ? String(u.niv) : '', cat: isRS ? String(u.catn || (u.cat || '').replace('OST_', '')) : u.klasse ? ifcNaam(u.klasse) : '', info: ou && ou.userData.info || null, id: m ? m[1] : ou && ou.userData.id || '', g: ga[0], a: ga[1], f: ga[2] ?? 2, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: naam.toLowerCase()};
       perNaam.set(sleutel, e); elementen.push(e);
     }
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
@@ -717,39 +719,56 @@ function zetSnede(h) { snedenUit(); if (h === null) return; const sd = SNEDEN[0]
   if (sd.om) { sd.om = false; document.querySelector('[data-om=y]').classList.remove('aan'); } sn.value = Math.round(h * 10); werkSnede(sd); }
 
 // ---------- uit elkaar ----------
-let explF = 0, explC = null, explLagen = null, explSchaal = 1, explHoog = 0;
+let explF = 0, explC = null, explRaster = null, explSchaal = 1, explDoel = new THREE.Vector3(), explLabels = null;
+const catVan = e => e.cat || (D.groepen[e.g] ? D.groepen[e.g][0] : 'Overige');
+function label(tekst) {
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 512; c.height = 96;
+  x.font = '600 54px Segoe UI, Arial'; const w = Math.min(500, x.measureText(tekst).width + 40);
+  x.fillStyle = 'rgba(255,255,255,.88)'; x.beginPath(); x.roundRect((512 - w) / 2, 10, w, 76, 38); x.fill();
+  x.fillStyle = '#17201c'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(tekst, 256, 50, 480);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, sizeAttenuation: false}));
+  sp.scale.set(.16, .16 * 96 / 512, 1); sp.renderOrder = 10; return sp; } // vaste grootte op het scherm
+// Raster: elke categorie (Walls, Doors, ...) wordt een blok; blokken naast elkaar in rijen.
+function maakRaster() {
+  const per = new Map();
+  for (const e of elementen) { if (!e.meshes.some(m => m.visible)) continue; const k = catVan(e); if (!per.has(k)) per.set(k, {box: new THREE.Box3(), n: 0}); const v = per.get(k); v.box.union(e.box); v.n++; }
+  const blokken = [...per].map(([k, v]) => ({k, n: v.n, box: v.box, c: v.box.getCenter(new THREE.Vector3()), w: Math.max(1, v.box.max.x - v.box.min.x), d: Math.max(1, v.box.max.z - v.box.min.z)}))
+    .sort((a, b) => b.n - a.n);
+  const gap = Math.max(3, Math.sqrt(blokken.reduce((s, b) => s + b.w * b.d, 0)) * .25);
+  const rijBreed = Math.sqrt(blokken.reduce((s, b) => s + (b.w + gap) * (b.d + gap), 0)) * 1.25;
+  const tc = totaal.getCenter(new THREE.Vector3()), pos = new Map(); let x = 0, z = 0, rijD = 0, maxX = 0;
+  for (const b of blokken) { if (x > 0 && x + b.w > rijBreed) { x = 0; z += rijD + gap; rijD = 0; }
+    pos.set(b.k, new THREE.Vector3(x + b.w / 2, 0, z + b.d / 2)); x += b.w + gap; rijD = Math.max(rijD, b.d); maxX = Math.max(maxX, x - gap); }
+  const totD = z + rijD, verschuif = new Map(), labels = new THREE.Group();
+  for (const b of blokken) { const p = pos.get(b.k); p.x += tc.x - maxX / 2; p.z += tc.z - totD / 2; verschuif.set(b.k, new THREE.Vector3(p.x - b.c.x, 0, p.z - b.c.z));
+    const l = label(b.k + ' · ' + b.n); l.position.set(p.x, b.box.max.y + 1, p.z); labels.add(l); }
+  return {verschuif, labels, grootte: Math.max(maxX, totD), midden: new THREE.Vector3(tc.x, tc.y, tc.z)};
+}
 // f van 0 tot 1: alles schuift weg van het punt waar je naar kijkt.
-// f van 1 tot 2: elk element schuift naar een eigen laag per discipline (gestapeld, van laag naar hoog).
+// f van 1 tot 2: elke categorie schuift naar een eigen blok in een raster (Walls bij Walls, ...), met naam.
 function zetExplode(f) { explF = f;
-  $('#explode-h').textContent = !f ? 'uit' : f <= 1 ? Math.round(f * 100) + ' %' : 'per discipline';
+  $('#explode-h').textContent = !f ? 'uit' : f <= 1 ? Math.round(f * 100) + ' %' : 'per categorie';
   if (!meshes.length) return;
-  if (!f) { explC = null; explLagen = null; }
-  if (f && !explC) {
-    explC = controls.target.clone();
-    // lagen: disciplines gesorteerd op gemiddelde hoogte, enkel de zichtbare
-    const som = new Map();
-    for (const e of elementen) { if (!e.c0) e.c0 = e.box.getCenter(new THREE.Vector3()); if (!e.meshes.some(m => m.visible)) continue;
-      const v = som.get(e.g) || [0, 0]; v[0] += e.c0.y; v[1]++; som.set(e.g, v); }
-    const volg = [...som].sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1]).map(x => x[0]);
-    const s = totaal.getSize(new THREE.Vector3()), stap = Math.max(s.y * 1.15, Math.max(s.x, s.z) * .25, 2);
-    explLagen = {rang: new Map(volg.map((g, i) => [g, i])), stap, n: volg.length, y0: totaal.min.y};
-  }
-  const t = Math.max(0, f - 1), r = Math.min(1, f) * (1 - t); // radiaal neemt af terwijl de lagen opbouwen
-  const inv = new Map(), d = new THREE.Vector3(), o = new THREE.Vector3(), lag = new THREE.Vector3();
-  for (const e of elementen) { if (!e.c0) e.c0 = e.box.getCenter(new THREE.Vector3());
-    lag.set(0, 0, 0);
-    if (t && explLagen) { const k = explLagen.rang.get(e.g); if (k !== undefined) lag.set(0, k * explLagen.stap, 0); }
+  if (!f) { explC = null; explRaster = null; if (explLabels) { scene.remove(explLabels); explLabels = null; } }
+  for (const e of elementen) if (!e.c0) e.c0 = e.box.getCenter(new THREE.Vector3());
+  if (f && !explC) explC = controls.target.clone();
+  const t = Math.max(0, f - 1), r = Math.min(1, f) * (1 - t);
+  if (t && !explRaster) { explRaster = maakRaster(); explLabels = explRaster.labels; scene.add(explLabels); }
+  if (explLabels) { explLabels.visible = t > .6; explLabels.children.forEach(l => l.material.opacity = Math.min(1, (t - .6) / .4)); }
+  const inv = new Map(), d = new THREE.Vector3(), o = new THREE.Vector3(), nul = new THREE.Vector3();
+  for (const e of elementen) {
+    const v = t && explRaster ? explRaster.verschuif.get(catVan(e)) || nul : nul;
     for (const m of e.meshes) { if (!m.userData.m0) { if (m.matrixAutoUpdate) m.updateMatrix(); m.userData.m0 = m.matrix.clone(); m.matrixAutoUpdate = false; }
       let iv = inv.get(m.parent); if (!iv) { m.parent.updateWorldMatrix(true, false); iv = m.parent.matrixWorld.clone().invert(); inv.set(m.parent, iv); }
-      d.copy(e.c0).sub(explC || e.c0).multiplyScalar(r).addScaledVector(lag, t).applyMatrix4(iv); o.set(0, 0, 0).applyMatrix4(iv); d.sub(o);
+      d.copy(e.c0).sub(explC || e.c0).multiplyScalar(r).addScaledVector(v, t).applyMatrix4(iv); o.set(0, 0, 0).applyMatrix4(iv); d.sub(o);
       m.matrix.copy(m.userData.m0); m.matrix.elements[12] += d.x; m.matrix.elements[13] += d.y; m.matrix.elements[14] += d.z; m.matrixWorldNeedsUpdate = true; } }
-  // Camera mee laten uitzoomen en (bij lagen) mee omhoog, zodat het model in beeld blijft.
-  const n = explLagen ? explLagen.n : 1, stap = explLagen ? explLagen.stap : 0;
-  const schaal = (1 + Math.min(1, f) * .9) * (1 - t) + t * Math.max(1.9, 1 + (n * stap) / Math.max(1, totaal.getSize(new THREE.Vector3()).length()) * 1.1);
-  const hoog = t * (n - 1) * stap / 2;
+  // Camera mee laten uitzoomen (en bij het raster naar het midden ervan), zodat alles in beeld blijft.
+  const groot = Math.max(1, totaal.getSize(new THREE.Vector3()).length());
+  const schaal = (1 + Math.min(1, f) * .9) * (1 - t) + t * Math.max(1.9, explRaster ? explRaster.grootte / groot * 1.6 : 1.9);
+  const doel = explRaster && t ? explRaster.midden.clone().sub(explC).multiplyScalar(t) : new THREE.Vector3();
   if (!vlucht) { const dir = camera.position.clone().sub(controls.target).multiplyScalar(schaal / explSchaal);
-    controls.target.y += hoog - explHoog; camera.position.copy(controls.target).add(dir); controls.update(); }
-  explSchaal = schaal; explHoog = hoog;
+    controls.target.add(doel.clone().sub(explDoel)); camera.position.copy(controls.target).add(dir); controls.update(); }
+  explSchaal = schaal; explDoel.copy(doel);
   teken(); }
 $('#explode').addEventListener('input', ev => zetExplode(+ev.target.value / 100));
 
