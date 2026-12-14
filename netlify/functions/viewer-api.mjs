@@ -94,7 +94,9 @@ export default async (req) => {
       if (n >= model.delen) return fout(404, "Deel bestaat niet.");
       const data = await s.get(`delen/${model.id}/${n}`, { type: "arrayBuffer" });
       if (!data) return fout(404, "Deel ontbreekt.");
-      return new Response(data, { headers: { "content-type": "application/octet-stream", "cache-control": "private, no-store" } });
+      // Een deel verandert nooit (nieuw model = nieuw id): de browser mag het bewaren, zodat een klant
+      // die het model opnieuw opent het niet opnieuw downloadt. Dat spaart bandbreedte (Netlify-credits).
+      return new Response(data, { headers: { "content-type": "application/octet-stream", "cache-control": "private, max-age=2592000, immutable" } });
     }
     return fout(404, "Onbekende vraag.");
   }

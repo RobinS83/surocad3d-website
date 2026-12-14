@@ -36,3 +36,17 @@ Als je het wachtwoord wijzigt, word je overal afgemeld. Klantlinks blijven gewoo
 | `netlify/edge-functions/viewer-toegang.mjs` | toegangscontrole voor `/viewer/*` |
 | `netlify/functions/viewer-api.mjs` | API voor aanmelden, opladen, links en downloads |
 | `netlify/shared/viewer.mjs` | ondertekende sessies en gedeelde logica |
+
+## Kosten (Netlify Free-plan)
+- Het Free-plan geeft 300 credits per maand. Je kan niet extra betalen en krijgt dus nooit een rekening.
+  Zijn de credits op, dan wordt de **hele site** gepauzeerd tot de volgende maand.
+- Wat credits kost:
+  - een productiedeploy: 15 credits;
+  - bandbreedte: 20 credits per GB;
+  - aanvragen: 2 credits per 10.000.
+- De viewer zelf is ongeveer 9 MB en wordt een week in de browser van de bezoeker bewaard.
+  Modeldelen worden 30 dagen bewaard, zodat een klant die het model opnieuw opent niet opnieuw downloadt.
+- Ruwe schatting: een klant die voor het eerst een model van 50 MB opent, gebruikt ongeveer 60 MB, dus ruim 1 credit.
+- Hou je verbruik in het oog via Netlify → Team → Usage. Comprimeer grote modellen (draco via de Revit-knop).
+- Laat de GitHub-repo **publiek**. Het Free-plan kan deployen vanaf een publieke repo; bij een private repo
+  kan Netlify om een betaald plan vragen.
