@@ -178,6 +178,9 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
       <button class="pil" data-k="shop">Shop binnen</button>
       <button class="pil" data-k="techniek">Technieken</button>
     </div>
+    <div id="niveaudeel" style="display:none"><div class="label"><i style="background:var(--amber)"></i>Niveaus</div>
+    <div class="pillen" id="niveaus"></div>
+    <div class="noot">Klik op een niveau om enkel dat niveau te tonen. “Alle” toont weer alles.</div></div>
 
     <div id="werkdeel" style="display:none"><div class="label"><i style="background:var(--groen)"></i>Werken</div>
     <div class="pillen"><button class="pil" id="werkenknop">Werken afspelen</button></div>
@@ -310,7 +313,7 @@ $('#thema').onclick = $('#startthema').onclick = () => zetThema(!document.body.c
 // ---------- model ----------
 const meshes = [];           // alle THREE.Mesh
 const elementen = [];        // {naam, kaal, id, g, a, meshes:[], box}
-const groepAan = D.groepen.map(() => true);
+const groepAan = D.groepen.map(() => true); let niveauFilter = null;
 let aanFilter = null, zoekSet = null, modus = 'mat', gekozen = null;
 const SNEDEN = ['y', 'x', 'z'].map(as => ({as, vlak: new THREE.Plane(), aan: false, om: false}));
 const totaal = new THREE.Box3(), shopBox = new THREE.Box3();
@@ -327,7 +330,7 @@ const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
 const EENHEID = {m: 1, cm: .01, mm: .001, voet: .3048, duim: .0254}; let houder = null, sloopGroep = null;
 function pasMaat() { if (!houder) return; houder.scale.setScalar(EENHEID[$('#eenheid').value] || 1); houder.rotation.x = $('#zop').checked ? -Math.PI / 2 : 0; houder.updateMatrixWorld(true); }
 function wisModel() { stop(); kies(null); if (houder) scene.remove(houder); if (sloopGroep) scene.remove(sloopGroep); houder = sloopGroep = null;
-  meshes.length = 0; elementen.length = 0; ploeg.clear(); werkers.length = 0; aanFilter = null; zoekSet = null; $('#zoek').value = ''; $('#zoekres').textContent = ''; groepAan.fill(true); snedenUit(); }
+  meshes.length = 0; elementen.length = 0; ploeg.clear(); werkers.length = 0; aanFilter = null; zoekSet = null; $('#zoek').value = ''; $('#zoekres').textContent = ''; groepAan.fill(true); niveauFilter = null; snedenUit(); }
 // IFC lezen met web-ifc: geometrie, kleur, naam, klasse en GlobalId per element
 const IFC_CDN = new URL('lib/', document.baseURI).href;
 const IFC_GROEP = [[/^IFCWALL|^IFCCURTAINWALL$/, 'Wanden'], [/^IFCSLAB/, 'Vloeren'], [/^IFCROOF|^IFCBEAM|^IFCCOLUMN|^IFCMEMBER|^IFCFOOTING|^IFCPILE|^IFCSTAIR|^IFCRAMP|^IFCRAILING/, 'Dak en structuur'],
@@ -341,6 +344,15 @@ async function leesIfc(buf) {
   const id = api.OpenModel(new Uint8Array(buf), {COORDINATE_TO_ORIGIN: true}), root = new THREE.Group(), mats = new Map(), iOv = D.groepen.length - 1;
   const mat = c => { const k = [c.x, c.y, c.z, c.w].map(v => v.toFixed(3)).join(); if (!mats.has(k)) { const m = new THREE.MeshStandardMaterial({color: new THREE.Color().setRGB(c.x, c.y, c.z, THREE.SRGBColorSpace), roughness: .8,
       transparent: c.w < 1, opacity: c.w, side: THREE.DoubleSide}); if (c.w < 1) m.depthWrite = false; mats.set(k, m); } return mats.get(k); };
+  const bouwlaag = new Map(); // expressID -> naam van de bouwlaag (IfcBuildingStorey)
+  try { const rels = api.GetLineIDsWithType(id, WebIFC.IFCRELCONTAINEDINSPATIALSTRUCTURE);
+    for (let i = 0; i < rels.size(); i++) { const r = api.GetLine(id, rels.get(i)), st = api.GetLine(id, r.RelatingStructure.value);
+      if (st.type !== WebIFC.IFCBUILDINGSTOREY) continue; const n = (st.Name && st.Name.value) || (st.LongName && st.LongName.value) || 'Niveau';
+      for (const el of r.RelatedElements || []) bouwlaag.set(el.value, n); }
+    const agg = api.GetLineIDsWithType(id, WebIFC.IFCRELAGGREGATES); // onderdelen (trappen, vliesgevels) erven de bouwlaag
+    for (let i = 0; i < agg.size(); i++) { const r = api.GetLine(id, agg.get(i)), n = bouwlaag.get(r.RelatingObject.value);
+      if (n) for (const el of r.RelatedObjects || []) if (!bouwlaag.has(el.value)) bouwlaag.set(el.value, n); }
+  } catch (e) { console.warn('bouwlagen niet gelezen', e); }
   api.StreamAllMeshes(id, fm => {
     let klasse = '', naam = '', guid = '', tag = '';
     try { klasse = api.GetNameFromTypeCode(api.GetLineType(id, fm.expressID)) || ''; } catch (e) {}
@@ -348,7 +360,8 @@ async function leesIfc(buf) {
     try { const l = api.GetLine(id, fm.expressID); naam = l.Name && l.Name.value || ''; guid = l.GlobalId && l.GlobalId.value || ''; tag = l.Tag && l.Tag.value || ''; } catch (e) {}
     const g = new THREE.Group(); g.name = naam || klasse || 'Element'; let gi = groepVan(g.name);
     if (gi === iOv) { const r = IFC_GROEP.find(x => x[0].test(klasse)); if (r) gi = D.groepen.findIndex(q => q[0] === r[1]); }
-    g.userData.groep = gi; g.userData.id = tag; g.userData.info = [['IFC-klasse', klasse], ['GlobalId', guid]];
+    const niv = bouwlaag.get(fm.expressID) || '';
+    g.userData.groep = gi; g.userData.id = tag; g.userData.niv = niv; g.userData.info = [['IFC-klasse', klasse], ['GlobalId', guid], ['Niveau', niv]];
     for (let i = 0; i < fm.geometries.size(); i++) { const pg = fm.geometries.get(i), geo = api.GetGeometry(id, pg.geometryExpressID);
       const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize()), ix = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
       if (ix.length) { const ib = new THREE.InterleavedBuffer(new Float32Array(v), 6), bg = new THREE.BufferGeometry();
@@ -415,7 +428,7 @@ function opbouw(root) {
         : [u.groep >= 0 ? u.groep : groepVan(naam), -1, D.leeg ? 0 : 2]);
       if (isRS) u.info = [['Categorie', u.catn], ['Mark', u.mark], ['Niveau', u.niv], ['Gemaakt in', D.rs.fasen && D.rs.fasen[u.fc]], ['Gesloopt in', u.fd >= 0 && D.rs.fasen ? D.rs.fasen[u.fd] : ''], ['Gekoppeld model', u.link]];
       const m = naam.match(/\[(\d+)\]/); const kaal = naam.replace(/\s*\[\d+\].*$/, '');
-      e = {naam, kaal, info: ou && ou.userData.info || null, id: m ? m[1] : ou && ou.userData.id || '', g: ga[0], a: ga[1], f: ga[2] ?? 2, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: naam.toLowerCase()};
+      e = {naam, kaal, niv: u.niv ? String(u.niv) : '', info: ou && ou.userData.info || null, id: m ? m[1] : ou && ou.userData.id || '', g: ga[0], a: ga[1], f: ga[2] ?? 2, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: naam.toLowerCase()};
       perNaam.set(sleutel, e); elementen.push(e);
     }
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
@@ -438,14 +451,14 @@ function afwerken() {
   vloerY = !D.rs ? 0 : shopBox.isEmpty() ? totaal.min.y : shopBox.min.y - 2.6;
   if (shopBox.isEmpty()) shopBox.copy(totaal);
   SNEDEN.forEach(sd => { const sn = $('#snede-' + sd.as); sn.min = Math.floor(totaal.min[sd.as] * 10); sn.max = Math.ceil(totaal.max[sd.as] * 10); sn.value = sn.max; });
-  toonDelen(); planning(); lijsten(); kijk('site', false); zetTijd(TMAX);
+  toonDelen(); planning(); lijsten(); niveaus(); kijk('site', false); zetTijd(TMAX);
   teken();
 }
 
 // ---------- zichtbaarheid en kleur ----------
 function pasToe() {
   for (const e of elementen) {
-    const zicht = groepAan[e.g] && (aanFilter === null || e.a === aanFilter) && (!zoekSet || zoekSet.has(e))
+    const zicht = groepAan[e.g] && (niveauFilter === null || e.niv === niveauFilter) && (aanFilter === null || e.a === aanFilter) && (!zoekSet || zoekSet.has(e))
       && tijd >= e.tIn && tijd < e.tOut && !(dakWeg && e.dak);
     const weg = e.f === 3 && tijd >= 0.55, nieuw = e.f === 1 && tijd < TMAX - .01 && tijd - e.tIn < 0.14;
     for (const m of e.meshes) {
@@ -469,6 +482,16 @@ function lijsten() {
     r.onclick = () => { aanFilter = aanFilter === idx ? null : idx; merkAan(); pasToe(); }; A.append(r); };
   volg.forEach(i => maak(D.aannemers[i][0], D.aannemers[i][1], ta[i], i));
   maak('Niet gekoppeld', '#6f7673', los, -1);
+}
+function niveaus() {
+  // Niveaus uit het model (Revit-knop: 'niv', IFC: bouwlaag), gesorteerd van laag naar hoog.
+  const per = new Map();
+  for (const e of elementen) if (e.niv && !e.box.isEmpty()) { if (!per.has(e.niv)) per.set(e.niv, []); per.get(e.niv).push(e.box.min.y); }
+  const lijst = [...per].map(([n, ys]) => [n, ys.sort((a, b) => a - b)[ys.length >> 1]]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const N = $('#niveaus'); N.innerHTML = ''; $('#niveaudeel').style.display = lijst.length > 1 ? '' : 'none';
+  const knop = (tekst, waarde) => { const b = document.createElement('button'); b.className = 'pil' + (niveauFilter === waarde ? ' aan' : ''); b.textContent = tekst;
+    b.onclick = () => { niveauFilter = niveauFilter === waarde ? null : waarde; niveaus(); pasToe(); }; N.append(b); };
+  knop('Alle', null); lijst.forEach(n => knop(n, n));
 }
 function merkAan() { document.querySelectorAll('#aannemers .rij').forEach(r => r.classList.toggle('kies', aanFilter !== null && +r.dataset.a === aanFilter)); }
 function rij(naam, kleur, n) { const r = document.createElement('div'); r.className = 'rij';
@@ -705,8 +728,11 @@ function kijk(k, anim = true) {
   const sc = shopBox.getCenter(new THREE.Vector3()), ss = shopBox.getSize(new THREE.Vector3());
   const r = D.leeg ? Math.max(s.x, s.y, s.z, .2) * 1.25 : Math.max(s.x, s.z), ty = D.leeg ? c.y : vloerY + 1;
   camera.near = Math.max(.01, Math.min(.1, r / 200)); camera.far = Math.max(2000, r * 20); camera.updateProjectionMatrix();
+  camera.fov = k === 'boven' ? 10 : 45; camera.updateProjectionMatrix();
+  if (k === 'site' || k === 'boven') { groepAan.fill(true); aanFilter = null; zoekSet = null; $('#zoek').value = ''; $('#zoekres').textContent = ''; niveauFilter = null; lijsten(); merkAan(); niveaus(); pasToe(); }
   if (k === 'site') { zetSnede(null); vliegNaar(new THREE.Vector3(c.x + r * .55, ty + r * .5 - (D.leeg ? 0 : 1), c.z + r * .75), new THREE.Vector3(c.x, ty, c.z), anim); }
-  if (k === 'boven') { zetSnede(null); vliegNaar(new THREE.Vector3(c.x, (D.leeg ? c.y : 0) + r * 1.15, c.z + .01), new THREE.Vector3(c.x, D.leeg ? c.y : 0, c.z), anim); }
+  if (k === 'boven') { zetSnede(null); const by = D.leeg ? c.y : 0, hoog = Math.max(s.x, s.z) * .62 / Math.tan(THREE.MathUtils.degToRad(5)) + s.y;
+    vliegNaar(new THREE.Vector3(c.x, by + hoog, c.z + hoog * 1e-5), new THREE.Vector3(c.x, by, c.z), anim); }
   if (k === 'shop') { zetSnede(vloerY + 2.4); const d = Math.max(ss.x, ss.z);
     vliegNaar(new THREE.Vector3(sc.x + d * .15, vloerY + d * .62, sc.z + d * .5), new THREE.Vector3(sc.x, vloerY + .8, sc.z), anim); }
   if (k === 'techniek') { zetSnede(null); const d = Math.max(ss.x, ss.z);
