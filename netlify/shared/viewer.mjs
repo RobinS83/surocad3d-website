@@ -88,7 +88,7 @@ export function zetCookie(naam, waarde, maxAge) {
 
 export const isBeheerder = async (req) => (await controleer(cookieWaarde(req, COOKIE_BEHEER)))?.r === "beheer";
 
-export const geldigLinkFormaat = (t) => typeof t === "string" && /^[A-Za-z0-9_-]{20,64}$/.test(t);
+export const geldigLinkFormaat = (t) => typeof t === "string" && /^[A-Za-z0-9_-]{10,64}$/.test(t);
 
 // Geeft de link terug als hij bestaat en niet vervallen is, anders null.
 export async function leesLink(token) {

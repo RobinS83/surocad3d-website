@@ -3,5 +3,6 @@ User-agent: *
 Allow: /
 Disallow: /viewer/
 Disallow: /api/
+Disallow: /v/
 
 Sitemap: https://surocad3d.com/sitemap.xml

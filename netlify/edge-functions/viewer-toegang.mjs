@@ -26,6 +26,14 @@ async function doorlaten(req, context, extraCookie) {
 export default async (req, context) => {
   if (!wachtwoord()) return new Response("De 3D-viewer is nog niet ingesteld.", { status: 503 });
 
+  // Korte link /v/<code>: controleren en doorsturen naar de viewer.
+  const pad = new URL(req.url).pathname;
+  if (pad.startsWith("/v/")) {
+    const code = pad.slice(3).replace(/\/+$/, "");
+    if (!(await leesLink(code))) return naarInfo(req, "ongeldig");
+    return new Response(null, { status: 302, headers: { location: "/viewer/?l=" + code, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  }
+
   if (await isBeheerder(req)) return doorlaten(req, context);
 
   const token = new URL(req.url).searchParams.get("l");
@@ -45,6 +53,6 @@ export default async (req, context) => {
 };
 
 export const config = {
-  path: ["/viewer", "/viewer/*"],
+  path: ["/viewer", "/viewer/*", "/v/*"],
   excludedPath: ["/viewer/beheer", "/viewer/beheer/*"],
 };

@@ -164,7 +164,7 @@ function modelBlok(m) {
 
   const links = el('div', {class: 'links'});
   for (const l of m.links || []) {
-    const url = location.origin + '/viewer/?l=' + l.token;
+    const url = location.origin + (l.token.length <= 12 ? '/v/' : '/viewer/?l=') + l.token;
     const vervallen = l.vervalt && l.vervalt < Date.now();
     const info = 'gemaakt ' + datum(l.gemaakt) + ' · ' + (l.vervalt ? (vervallen ? 'vervallen op ' : 'geldig tot ') + datum(l.vervalt) : 'geen vervaldatum');
     const kopKnop = el('button', {class: 'licht klein', onclick: ev => kopieer(url, ev.target)}, 'Link kopiëren');
