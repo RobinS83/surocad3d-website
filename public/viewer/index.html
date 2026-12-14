@@ -119,6 +119,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 #balk i{display:block;height:100%;width:30%;background:var(--groen);border-radius:3px;animation:loop 1.3s ease-in-out infinite}
 @keyframes loop{0%{margin-left:-30%}100%{margin-left:100%}}
 #paneelknop{display:none}
+.snel{cursor:pointer;text-decoration:underline}
 @media(max-width:820px){#links{width:auto;right:16px;bottom:auto;max-height:46vh}#stappen{display:none}#tijd{left:16px}#info{top:auto;bottom:16px;left:16px;width:auto}}
 </style>
 </head>
@@ -180,6 +181,9 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
     <div id="niveaudeel" style="display:none"><div class="label"><i style="background:var(--amber)"></i>Niveaus</div>
     <div style="padding:0 4px 8px"><select id="niveaus" title="Kies een niveau" style="width:100%;padding:6px 10px"></select></div>
     <div class="noot">Kies een niveau om enkel dat niveau te tonen, doorgesneden op 1,5 m boven het niveau, zoals een grondplan. Met − en + bij Sneden → Hoogte pas je de snede aan.</div></div>
+    <div id="fasedeel" style="display:none"><div class="label"><i style="background:var(--paars)"></i>Fases</div>
+    <div class="pillen" id="fases"></div>
+    <div class="noot">Zet fases aan of uit en combineer ze vrij. Snel: <span class="snel" data-v="bestaand">bestaande toestand</span> · <span class="snel" data-v="nieuw">nieuwe toestand</span> · <span class="snel" data-v="alles">alles</span></div></div>
 
     <div id="werkdeel" style="display:none"><div class="label"><i style="background:var(--groen)"></i>Werken</div>
     <div class="pillen"><button class="pil" id="werkenknop">Werken afspelen</button></div>
@@ -197,6 +201,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
     <div class="pillen" id="kleur">
       <button class="pil aan" data-m="mat">Materiaal</button>
       <button class="pil" data-m="groep">Per discipline</button>
+      <button class="pil" data-m="fase" style="display:none">Per fase</button>
       <button class="pil" data-m="aan">Per aannemer</button>
     </div>
 
@@ -319,6 +324,10 @@ const totaal = new THREE.Box3(), shopBox = new THREE.Box3();
 
 const mk = (hex, o = 1) => new THREE.MeshStandardMaterial({color: hex, roughness: .8, metalness: 0, side: THREE.DoubleSide, transparent: o < 1, opacity: o});
 const matGroep = D.groepen.map(g => mk(g[1]));
+// Fases: 0 bestaand, 1 nieuw, 2 niet gekoppeld, 3 afbraak. Standaard = nieuwe toestand (zoals vroeger).
+const faseAan = {0: true, 1: true, 2: true, 3: false};
+const FASEKNOP = [[0, 'Bestaand', '#9aa19d'], [3, 'Afbraak', '#e2413a'], [1, 'Nieuw', '#19b48a'], [2, 'Onbekend', '#c9b26a']];
+const matFase = {0: mk('#b7bcb9'), 1: mk('#19b48a'), 2: mk('#c9b26a'), 3: mk('#e2413a')};
 const matAan = D.aannemers.map(a => mk(a[1]));
 const matGrijs = mk('#6f7673', .22); matGrijs.depthWrite = false;
 const matKies = new THREE.MeshStandardMaterial({color: '#00e0a8', emissive: '#00a77e', emissiveIntensity: .6, roughness: .5, side: THREE.DoubleSide});
@@ -456,7 +465,7 @@ function afwerken() {
   vloerY = !D.rs ? 0 : shopBox.isEmpty() ? totaal.min.y : shopBox.min.y - 2.6;
   if (shopBox.isEmpty()) shopBox.copy(totaal);
   SNEDEN.forEach(sd => { const sn = $('#snede-' + sd.as); sn.min = Math.floor(totaal.min[sd.as] * 10); sn.max = Math.ceil(totaal.max[sd.as] * 10); sn.value = sn.max; });
-  toonDelen(); planning(); lijsten(); niveaus(); kijk('site', false); zetTijd(TMAX);
+  toonDelen(); planning(); lijsten(); niveaus(); fases(); kijk('site', false); zetTijd(TMAX);
   teken();
 }
 
@@ -464,12 +473,13 @@ function afwerken() {
 function pasToe() {
   for (const e of elementen) {
     const zicht = groepAan[e.g] && (niveauFilter === null || e.niv === niveauFilter) && (aanFilter === null || e.a === aanFilter) && (!zoekSet || zoekSet.has(e))
-      && tijd >= e.tIn && tijd < e.tOut && !(dakWeg && e.dak);
-    const weg = e.f === 3 && tijd >= 0.55, nieuw = e.f === 1 && tijd < TMAX - .01 && tijd - e.tIn < 0.14;
+      && (werkenZicht ? tijd >= e.tIn && tijd < e.tOut : faseAan[e.f] !== false) && !(dakWeg && e.dak);
+    // Tijdens 'werken afspelen' bepaalt de tijdlijn de fases; anders de knoppen bij Fases.
+    const weg = e.f === 3 && (werkenZicht ? tijd >= 0.55 : modus !== 'fase'), nieuw = werkenZicht && e.f === 1 && tijd < TMAX - .01 && tijd - e.tIn < 0.14;
     for (const m of e.meshes) {
       m.visible = zicht;
       m.material = e === gekozen ? matKies : weg ? matSloop : nieuw ? matNieuw
-        : modus === 'mat' ? m.userData.mat : modus === 'groep' ? matGroep[e.g] : (e.a < 0 ? matGrijs : matAan[e.a]);
+        : modus === 'mat' ? m.userData.mat : modus === 'groep' ? matGroep[e.g] : modus === 'fase' ? matFase[e.f] : (e.a < 0 ? matGrijs : matAan[e.a]);
     }
   }
   teken();
@@ -493,6 +503,20 @@ function lijsten() {
 function vloerVan(ys) { const tel = new Map(); let best = ys[0], max = 0;
   for (const y of ys) { const k = Math.round(y * 20) / 20, n = (tel.get(k) || 0) + 1; tel.set(k, n); if (n > max || (n === max && k < best)) { max = n; best = k; } }
   return best; }
+function fases() {
+  const aanwezig = new Set(elementen.map(e => e.f)), echt = [0, 1, 3].filter(f => aanwezig.has(f));
+  const toon = echt.length >= 2; $('#fasedeel').style.display = toon ? '' : 'none';
+  document.querySelector('#kleur [data-m=fase]').style.display = toon ? '' : 'none';
+  if (!toon && modus === 'fase') document.querySelector('#kleur [data-m=mat]').click();
+  const F = $('#fases'); F.innerHTML = '';
+  for (const [f, naam, kleur] of FASEKNOP) { if (!aanwezig.has(f)) continue;
+    const b = document.createElement('button'); b.className = 'pil' + (faseAan[f] ? ' aan' : '');
+    b.innerHTML = '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:' + kleur + '"></span>'; b.append(naam);
+    b.onclick = () => { faseAan[f] = !faseAan[f]; fases(); pasToe(); }; F.append(b); }
+}
+document.querySelectorAll('#fasedeel .snel').forEach(x => x.onclick = () => {
+  const v = x.dataset.v; faseAan[0] = true; faseAan[2] = true; faseAan[3] = v !== 'nieuw'; faseAan[1] = v !== 'bestaand';
+  if (werkenZicht) zetWerken(false); fases(); pasToe(); });
 function niveaus() {
   // Niveaus uit het model (Revit-knop: 'niv', IFC: bouwlaag), gesorteerd van laag naar hoog.
   const per = new Map();
