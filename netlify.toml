@@ -1,0 +1,14 @@
+# Netlify-instellingen voor surocad3d.com
+[build]
+  publish = "public"
+
+[functions]
+  node_bundler = "esbuild"
+
+# De viewer en zijn API mogen nooit in zoekmachines of in een gedeelde cache belanden.
+[[headers]]
+  for = "/viewer/beheer/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+    Referrer-Policy = "no-referrer"

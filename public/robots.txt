@@ -1,0 +1,7 @@
+# Iedereen welkom (ook AI-zoekmachines zoals ChatGPT, Claude, Perplexity), behalve de viewer en de API
+User-agent: *
+Allow: /
+Disallow: /viewer/
+Disallow: /api/
+
+Sitemap: https://surocad3d.com/sitemap.xml

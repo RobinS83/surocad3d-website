@@ -1,0 +1,9 @@
+{
+  "name": "surocad3d-website",
+  "private": true,
+  "type": "module",
+  "description": "Website SuRoCAD 3D met beveiligde 3D-viewer voor klanten",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13"
+  }
+}
