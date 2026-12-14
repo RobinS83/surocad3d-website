@@ -439,7 +439,12 @@ function opbouw(root) {
   bouwSloop(); afwerken(); planWerkers(); verbergStart(); verbergLaad();
 }
 function toonDelen() { $('#tijd').style.display = TMAX && werkenZicht ? '' : 'none'; $('#werkdeel').style.display = TMAX ? '' : 'none'; $('#werkenknop').classList.toggle('aan', werkenZicht);
-  document.querySelector('#kijk [data-k=shop]').style.display = D.leeg ? 'none' : ''; document.querySelector('#kijk [data-k=shop]').textContent = D.rs ? 'Binnen' : 'Shop binnen'; document.querySelector('#kijk [data-k=site]').textContent = D.leeg ? 'Hele model' : 'Hele site';
+  // Knoppen enkel tonen als het model er iets voor bevat.
+  const telGroep = namen => elementen.filter(e => namen.includes(D.groepen[e.g] && D.groepen[e.g][0])).length;
+  const heeftTechniek = telGroep(['Leidingen', 'Luchtkanalen', 'Kabelgoten', 'HVAC- en koeltoestellen', 'Afvoer en sanitair']) >= 10;
+  const heeftBinnen = telGroep(['Plafonds']) > 0;
+  document.querySelector('#kijk [data-k=techniek]').style.display = heeftTechniek ? '' : 'none';
+  document.querySelector('#kijk [data-k=shop]').style.display = heeftBinnen ? '' : 'none'; document.querySelector('#kijk [data-k=shop]').textContent = D.rs ? 'Binnen' : 'Shop binnen'; document.querySelector('#kijk [data-k=site]').textContent = D.leeg ? 'Hele model' : 'Hele site';
   const A = $('#aannemers'), zie = D.aannemers.length ? '' : 'none'; A.style.display = zie; A.previousElementSibling.style.display = zie; A.nextElementSibling.style.display = zie;
   document.querySelector('#kleur [data-m=aan]').style.display = zie; }
 function afwerken() {
