@@ -175,12 +175,11 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
     <div class="pillen" id="kijk">
       <button class="pil" data-k="site">Hele site</button>
       <button class="pil" data-k="boven">Bovenaanzicht</button>
-      <button class="pil" data-k="shop">Shop binnen</button>
       <button class="pil" data-k="techniek">Technieken</button>
     </div>
     <div id="niveaudeel" style="display:none"><div class="label"><i style="background:var(--amber)"></i>Niveaus</div>
     <div class="pillen" id="niveaus"></div>
-    <div class="noot">Klik op een niveau om enkel dat niveau te tonen. “Alle” toont weer alles.</div></div>
+    <div class="noot">Klik op een niveau om enkel dat niveau te tonen, doorgesneden op 1,2 m boven de vloer, zoals een grondplan. “Alle” toont weer alles.</div></div>
 
     <div id="werkdeel" style="display:none"><div class="label"><i style="background:var(--groen)"></i>Werken</div>
     <div class="pillen"><button class="pil" id="werkenknop">Werken afspelen</button></div>
@@ -313,7 +312,7 @@ $('#thema').onclick = $('#startthema').onclick = () => zetThema(!document.body.c
 // ---------- model ----------
 const meshes = [];           // alle THREE.Mesh
 const elementen = [];        // {naam, kaal, id, g, a, meshes:[], box}
-const groepAan = D.groepen.map(() => true); let niveauFilter = null;
+const groepAan = D.groepen.map(() => true); let niveauFilter = null; const niveauY = new Map();
 let aanFilter = null, zoekSet = null, modus = 'mat', gekozen = null;
 const SNEDEN = ['y', 'x', 'z'].map(as => ({as, vlak: new THREE.Plane(), aan: false, om: false}));
 const totaal = new THREE.Box3(), shopBox = new THREE.Box3();
@@ -442,9 +441,8 @@ function toonDelen() { $('#tijd').style.display = TMAX && werkenZicht ? '' : 'no
   // Knoppen enkel tonen als het model er iets voor bevat.
   const telGroep = namen => elementen.filter(e => namen.includes(D.groepen[e.g] && D.groepen[e.g][0])).length;
   const heeftTechniek = telGroep(['Leidingen', 'Luchtkanalen', 'Kabelgoten', 'HVAC- en koeltoestellen', 'Afvoer en sanitair']) >= 10;
-  const heeftBinnen = telGroep(['Plafonds']) > 0;
   document.querySelector('#kijk [data-k=techniek]').style.display = heeftTechniek ? '' : 'none';
-  document.querySelector('#kijk [data-k=shop]').style.display = heeftBinnen ? '' : 'none'; document.querySelector('#kijk [data-k=shop]').textContent = D.rs ? 'Binnen' : 'Shop binnen'; document.querySelector('#kijk [data-k=site]').textContent = D.leeg ? 'Hele model' : 'Hele site';
+  document.querySelector('#kijk [data-k=site]').textContent = D.leeg ? 'Hele model' : 'Hele site';
   const A = $('#aannemers'), zie = D.aannemers.length ? '' : 'none'; A.style.display = zie; A.previousElementSibling.style.display = zie; A.nextElementSibling.style.display = zie;
   document.querySelector('#kleur [data-m=aan]').style.display = zie; }
 function afwerken() {
@@ -492,10 +490,13 @@ function niveaus() {
   // Niveaus uit het model (Revit-knop: 'niv', IFC: bouwlaag), gesorteerd van laag naar hoog.
   const per = new Map();
   for (const e of elementen) if (e.niv && !e.box.isEmpty()) { if (!per.has(e.niv)) per.set(e.niv, []); per.get(e.niv).push(e.box.min.y); }
-  const lijst = [...per].map(([n, ys]) => [n, ys.sort((a, b) => a - b)[ys.length >> 1]]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  const paren = [...per].map(([n, ys]) => [n, ys.sort((a, b) => a - b)[ys.length >> 1]]).sort((a, b) => a[1] - b[1]);
+  niveauY.clear(); per.forEach((ys, n) => niveauY.set(n, ys[Math.floor(ys.length / 4)])); /* vloer = onderste kwart, niet de kanalen tegen het plafond */ const lijst = paren.map(x => x[0]);
   const N = $('#niveaus'); N.innerHTML = ''; $('#niveaudeel').style.display = lijst.length > 1 ? '' : 'none';
   const knop = (tekst, waarde) => { const b = document.createElement('button'); b.className = 'pil' + (niveauFilter === waarde ? ' aan' : ''); b.textContent = tekst;
-    b.onclick = () => { niveauFilter = niveauFilter === waarde ? null : waarde; niveaus(); pasToe(); }; N.append(b); };
+    b.onclick = () => { niveauFilter = niveauFilter === waarde ? null : waarde; niveaus(); pasToe();
+      // Grondplan in 3D: snede op 1,2 m boven de vloer van het gekozen niveau.
+      zetSnede(niveauFilter === null ? null : niveauY.get(niveauFilter) + 1.2); }; N.append(b); };
   knop('Alle', null); lijst.forEach(n => knop(n, n));
 }
 function merkAan() { document.querySelectorAll('#aannemers .rij').forEach(r => r.classList.toggle('kies', aanFilter !== null && +r.dataset.a === aanFilter)); }
