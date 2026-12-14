@@ -985,6 +985,7 @@ async function openVersie(id) {
   const v = online.versies.find(x => x.id === id); if (!v) return;
   online.huidig = id;
   await laadBestand(await haalVersie(v, '“' + v.naam + '” ' + (online.versies.length > 1 ? 'v' + v.versie + ' ' : '') + 'wordt gedownload'));
+  D.site = v.naam; kop(); // de naam uit beheer, niet de technische naam uit het bestand
   toonVersies();
 }
 function toonVersies() {

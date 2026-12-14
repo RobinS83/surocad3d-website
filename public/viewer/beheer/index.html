@@ -90,6 +90,7 @@ button:disabled{opacity:.5;cursor:default}
         </div>
         <div class="rij">
           <div><label for="bestand">Bestand</label><input type="file" id="bestand" accept=".glb,.gltf,.ifc,.fbx,.obj" required></div>
+          <div><div class="melding" id="herkend" style="margin-top:1.6rem"></div></div>
         </div>
         <button type="submit" id="oplaadknop">Opladen</button>
         <div class="balk" id="oplaadbalk"><i></i></div>
@@ -148,13 +149,24 @@ async function laadLijst() {
     for (const p of projecten) L.append(projectBlok(p));
   } catch (e) { L.innerHTML = ''; L.append(el('p', {class: 'melding fout'}, e.message)); }
 }
-$('#project').onchange = () => { const nieuw = !$('#project').value; $('#naamvak').style.display = nieuw ? '' : 'none'; $('#naam').required = nieuw; };
+$('#project').onchange = () => { const nieuw = !$('#project').value; $('#naamvak').style.display = nieuw ? '' : 'none'; $('#naam').required = nieuw;
+  const p = projecten.find(x => x.id === $('#project').value);
+  $('#herkend').className = 'melding ok'; $('#herkend').textContent = p ? 'Wordt v' + (p.versies[0].versie + 1) + ' van “' + p.naam + '”' : ''; };
+// Bestandsnaam zonder extensie en zonder revisiecode op het einde (_C05, -v2, R3, 003); lange projectnummers blijven
+const basis = n => { let b = n.replace(/\.[^.]+$/, '').toLowerCase().trim(), v;
+  do { v = b; b = b.replace(/[\s_\-.]+(?:(?:v|c|r|rev|versie)[\s_\-.]*\d{1,4}|\d{1,3})$/i, '').replace(/[\s_\-.]+$/, ''); } while (b !== v && b.length > 3); return b; };
+$('#bestand').onchange = () => { const f = $('#bestand').files[0]; if (!f) return;
+  const b = basis(f.name), p = b.length > 3 && projecten.find(x => x.versies.some(v => basis(v.bestand) === b));
+  if (p) { $('#project').value = p.id; $('#project').onchange(); $('#herkend').textContent += ' (herkend aan de bestandsnaam; pas aan bij “Hoort bij” als dat niet klopt)'; }
+  else if (!$('#project').value && !$('#naam').value) $('#naam').value = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '); };
 
 function projectBlok(p) {
   const blok = el('div', {class: 'model'}), laatste = p.versies.find(v => v.klaar);
   blok.append(el('div', {class: 'model-kop'},
     el('b', {}, p.naam), el('span', {}, p.versies.length + (p.versies.length === 1 ? ' versie' : ' versies') + ' · laatst ' + datum(p.laatst)), el('div', {class: 'ruimte'}),
     ...(laatste ? [el('button', {class: 'klein', onclick: () => { nl.style.display = nl.style.display === 'flex' ? 'none' : 'flex'; nl.querySelector('input').focus(); }}, '+ Klantlink'),
+      el('button', {class: 'licht klein', onclick: async () => { const n = prompt('Naam die de klant ziet voor dit project:', p.naam); if (!n || n.trim() === p.naam) return;
+        try { await vraag('projecten/' + p.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam: n.trim()})}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Naam wijzigen'),
       el('button', {class: 'licht klein', onclick: () => { $('#project').value = p.id; $('#project').onchange(); $('#bestand').click(); scrollTo({top: 0, behavior: 'smooth'}); }}, '+ Nieuwe versie')] : [])));
 
   // versies
@@ -224,7 +236,7 @@ $('#oplaadform').onsubmit = async ev => {
     await Promise.all([werker(), werker(), werker()]);
     await vraag('modellen/' + m.id + '/klaar', {method: 'POST'});
     M.className = 'melding ok'; M.textContent = project ? '“' + m.naam + '” v' + m.versie + ' is opgeladen. Klanten met een link zien deze versie meteen.' : '“' + m.naam + '” is opgeladen. Maak hieronder een klantlink.';
-    $('#oplaadform').reset(); laadLijst();
+    $('#oplaadform').reset(); $('#herkend').textContent = ''; laadLijst();
   } catch (e) { M.className = 'melding fout'; M.textContent = 'Opladen mislukt: ' + e.message; laadLijst(); }
   finally { knop.disabled = false; setTimeout(() => B.style.display = 'none', 1200); }
 };

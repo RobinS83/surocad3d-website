@@ -17,6 +17,7 @@
 //   POST /api/viewer/modellen/:id/klaar        versie vrijgeven
 //   PATCH /api/viewer/modellen/:id {zichtbaar} versie tonen aan of verbergen voor de klant
 //   DELETE /api/viewer/modellen/:id            versie wissen (laatste versie: ook de links)
+//   PATCH /api/viewer/projecten/:id {naam}     project hernoemen (alle versies)
 //   GET  /api/viewer/model/:id                 versie + alle versies van het project (om zelf te bekijken)
 //   POST /api/viewer/links {model, klant, dagen}   nieuwe link voor het project van dat model
 //   DELETE /api/viewer/links/:token            link intrekken
@@ -175,6 +176,18 @@ export default async (req) => {
       }
       return json({ ok: true });
     }
+  }
+
+  // Project hernoemen: de naam die de klant ziet, op alle versies (versies en links blijven).
+  if (pad[0] === "projecten" && pad[1] && pad.length === 2 && m === "PATCH") {
+    let b = {};
+    try { b = await req.json(); } catch {}
+    const naam = String(b.naam || "").trim().slice(0, 120);
+    if (!naam) return fout(400, "Geef een naam.");
+    const versies = await versiesVan(pad[1]);
+    if (!versies.length) return fout(404, "Project niet gevonden.");
+    await Promise.all(versies.map((v) => s.setJSON(`modellen/${v.id}.json`, { ...v, naam })));
+    return json({ ok: true });
   }
 
   if (pad[0] === "links") {
