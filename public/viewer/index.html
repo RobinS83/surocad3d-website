@@ -471,14 +471,15 @@ function afwerken() {
 
 // ---------- zichtbaarheid en kleur ----------
 function pasToe() {
+  const enkelAfbraak = faseAan[3] && !faseAan[0] && !faseAan[1]; // enkel afbraak tonen = gewoon uitzicht
   for (const e of elementen) {
     const zicht = groepAan[e.g] && (niveauFilter === null || e.niv === niveauFilter) && (aanFilter === null || e.a === aanFilter) && (!zoekSet || zoekSet.has(e))
       && (werkenZicht ? tijd >= e.tIn && tijd < e.tOut : faseAan[e.f] !== false) && !(dakWeg && e.dak);
     // Tijdens 'werken afspelen' bepaalt de tijdlijn de fases; anders de knoppen bij Fases.
-    const weg = e.f === 3 && (werkenZicht ? tijd >= 0.55 : modus !== 'fase'), nieuw = werkenZicht && e.f === 1 && tijd < TMAX - .01 && tijd - e.tIn < 0.14;
+    const weg = e.f === 3 && (werkenZicht ? tijd >= 0.55 : modus !== 'fase' && !enkelAfbraak), nieuw = werkenZicht && e.f === 1 && tijd < TMAX - .01 && tijd - e.tIn < 0.14;
     for (const m of e.meshes) {
       m.visible = zicht;
-      m.material = e === gekozen ? matKies : weg ? matSloop : nieuw ? matNieuw
+      m.material = e === gekozen ? matKies : weg ? (werkenZicht ? matSloop : matAfbraak) : nieuw ? matNieuw
         : modus === 'mat' ? m.userData.mat : modus === 'groep' ? matGroep[e.g] : modus === 'fase' ? matFase[e.f] : (e.a < 0 ? matGrijs : matAan[e.a]);
     }
   }
@@ -548,6 +549,12 @@ $('#zoek').addEventListener('input', ev => { const q = ev.target.value.trim().to
 let TMAX = D.stappen.length, tijd = TMAX, spelen = false, dakWeg = false, opname = null;
 const FASE = ['Bestaand', 'Nieuw', 'Niet gekoppeld', 'Afbraak'];
 const matSloop = new THREE.MeshStandardMaterial({color: '#e2413a', emissive: '#7a1410', emissiveIntensity: .5, roughness: .7, side: THREE.DoubleSide, transparent: true, opacity: .85});
+// Afbraak in het gewone model: licht transparant rood met een subtiele diagonale arcering (berekend op wereldpositie, geen UV nodig).
+const matAfbraak = new THREE.MeshStandardMaterial({color: '#e2413a', emissive: '#a3201a', emissiveIntensity: .25, roughness: .8, side: THREE.DoubleSide, transparent: true, opacity: .42, depthWrite: false});
+matAfbraak.onBeforeCompile = sh => {
+  sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = 'varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <dithering_fragment>',
+    '#include <dithering_fragment>\nfloat streep = step(.82, fract((vWP.x + vWP.y + vWP.z) * 2.5));\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.62, .1, .08), streep * .55);\ngl_FragColor.a = mix(gl_FragColor.a, .75, streep);'); };
 const matNieuw = new THREE.MeshStandardMaterial({color: '#19d49f', emissive: '#00a77e', emissiveIntensity: .55, roughness: .6, side: THREE.DoubleSide});
 function bouwSloop() {
   const groep = new THREE.Group(), mats = new Map();
