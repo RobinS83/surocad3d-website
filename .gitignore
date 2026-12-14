@@ -15,3 +15,5 @@ $RECYCLE.BIN/
 .vscode/
 .idea/
 *.swp
+
+node_modules/

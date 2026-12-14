@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>3D-viewer</title>
+<meta name="description" content="3D-viewer voor bouwmodellen: open een ifc, glb, gltf, fbx of obj en bekijk het interactief. Het model blijft op je eigen computer.">
+<style>
+:root{--bg:#0b0d0c;--glas:rgba(19,22,21,.72);--rand:rgba(255,255,255,.13);--rand2:rgba(255,255,255,.26);
+  --tekst:#eceeed;--zacht:#8b928e;--veld:#161a19;--groen:#00a77e;--cyaan:#4fc3d1;--paars:#a35fd0;--amber:#f0b44a}
+body.licht{--bg:#eef1ef;--glas:rgba(255,255,255,.76);--rand:rgba(0,0,0,.13);--rand2:rgba(0,0,0,.32);--tekst:#17201c;--zacht:#5f6863;--veld:#ffffff}
+body.licht #gloed{background:
+  radial-gradient(60% 50% at 12% 8%,rgba(0,167,126,.16),transparent 70%),
+  radial-gradient(50% 45% at 92% 12%,rgba(163,95,208,.12),transparent 70%),
+  radial-gradient(55% 50% at 78% 96%,rgba(79,195,209,.14),transparent 70%),
+  linear-gradient(180deg,#bcd9ee 0%,#dbe9f1 45%,#eef1ef 100%)}
+body.licht .kaart{box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 14px 34px rgba(20,40,30,.14)}
+body.licht button.pil{background:rgba(0,0,0,.03)}body.licht button.pil.aan{background:rgba(0,167,126,.16)}
+body.licht #rol::-webkit-scrollbar-thumb{background:rgba(0,0,0,.18)}
+#thema{position:absolute;right:14px;top:16px;padding:4px 11px;font-size:12px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--tekst);
+  font:13px/1.45 "Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+body{animation:in .6s ease both}
+@keyframes in{from{opacity:0}to{opacity:1}}
+#gloed{position:fixed;inset:0;z-index:0;background:
+  radial-gradient(60% 50% at 12% 8%,rgba(0,167,126,.20),transparent 70%),
+  radial-gradient(50% 45% at 92% 12%,rgba(163,95,208,.16),transparent 70%),
+  radial-gradient(55% 50% at 78% 96%,rgba(79,195,209,.14),transparent 70%),
+  radial-gradient(40% 40% at 20% 95%,rgba(150,200,80,.08),transparent 70%),
+  linear-gradient(180deg,#22323f 0%,#1a2630 38%,#141c1c 70%,#0e1312 100%)}
+canvas#c{position:fixed;inset:0;z-index:1;display:block;width:100%;height:100%;outline:none}
+.kaart{position:fixed;z-index:3;background:linear-gradient(160deg,rgba(255,255,255,.055),rgba(255,255,255,.01)),var(--glas);
+  border:1px solid var(--rand);border-radius:18px;backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 18px 40px rgba(0,0,0,.35)}
+#links{left:16px;top:16px;bottom:16px;width:300px;display:flex;flex-direction:column;overflow:hidden}
+#kop{padding:18px 18px 12px;border-bottom:1px solid var(--rand)}
+h1{font:400 24px/1.15 Georgia,"Times New Roman",serif;margin:0 0 4px;letter-spacing:.2px}
+.sub{color:var(--zacht);font-size:12px}
+#rol{overflow:auto;padding:6px 12px 14px;flex:1}
+#rol::-webkit-scrollbar{width:8px}#rol::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:8px}
+.label{display:flex;align-items:center;gap:7px;margin:16px 6px 8px;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--zacht)}
+.label i{width:7px;height:7px;border-radius:50%;background:var(--groen);display:inline-block}
+.label span{margin-left:auto;text-transform:none;letter-spacing:0;cursor:pointer;color:var(--zacht)}
+.label span:hover{color:var(--tekst)}
+.pillen{display:flex;flex-wrap:wrap;gap:6px;padding:0 4px}
+button.pil{font:inherit;color:var(--tekst);background:rgba(255,255,255,.04);border:1px solid var(--rand);border-radius:999px;
+  padding:5px 12px;cursor:pointer;transition:border-color .2s,background .2s}
+button.pil:hover{border-color:var(--rand2)}
+button.pil.aan{background:rgba(0,167,126,.18);border-color:rgba(0,167,126,.6)}
+.rij{display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:10px;cursor:pointer;border:1px solid transparent;transition:border-color .2s,opacity .2s;user-select:none}
+.rij:hover{border-color:var(--rand)}
+.rij .bol{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+.rij .n{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rij .t{color:var(--zacht);font-variant-numeric:tabular-nums;font-size:12px}
+.rij.uit{opacity:.38}.rij.uit .bol{background:transparent!important}
+.rij.kies{border-color:rgba(0,167,126,.6);background:rgba(0,167,126,.12)}
+input[type=search]{width:100%;font:inherit;color:var(--tekst);background:rgba(255,255,255,.04);border:1px solid var(--rand);
+  border-radius:999px;padding:7px 14px;outline:none;transition:border-color .2s}
+input[type=search]:focus{border-color:rgba(0,167,126,.6)}
+input[type=range]{width:100%;accent-color:var(--groen)}
+.snede{padding:0 8px;display:flex;align-items:center;gap:10px}
+.snede{margin:8px 0 0;flex-wrap:wrap;gap:6px}.snede span{flex:1;color:var(--zacht);font-size:12px}
+.snede input{flex:0 0 100%;margin:0}
+.snede b{font:400 16px Georgia,serif;min-width:56px;text-align:right}
+.snede button{padding:2px 8px;font-size:12px;flex:none}
+.noot{color:var(--zacht);font-size:11.5px;margin:8px 8px 0}
+#info{right:16px;top:16px;width:320px;padding:16px 18px;display:none}
+#info h2{font:400 18px/1.25 Georgia,serif;margin:0 22px 10px 0;word-break:break-word}
+#info dl{margin:0;display:grid;grid-template-columns:92px 1fr;gap:5px 10px}
+#info dt{color:var(--zacht);font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;padding-top:2px}
+#info dd{margin:0;word-break:break-word}
+#sluit{position:absolute;right:12px;top:10px;background:none;border:0;color:var(--zacht);font-size:20px;cursor:pointer}
+#sluit:hover{color:var(--tekst)}
+#tijd{left:332px;right:16px;bottom:16px;padding:12px 16px 10px}
+#tijd .boven{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#speel{width:38px;height:38px;border-radius:50%;border:1px solid rgba(0,167,126,.6);background:rgba(0,167,126,.18);color:var(--tekst);font-size:15px;cursor:pointer;flex:none;transition:border-color .2s}
+#speel:hover{border-color:var(--groen)}
+#staptitel{font:400 20px/1.2 Georgia,serif;flex:1;min-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#staptitel small{font:11px "Segoe UI",sans-serif;letter-spacing:1.3px;text-transform:uppercase;color:var(--zacht);margin-right:10px}
+label.vink,#tijd label{color:var(--zacht);font-size:12px;display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap}
+#tijd input[type=checkbox]{accent-color:var(--groen)}
+select{font:inherit;color:var(--tekst);background:var(--veld);border:1px solid var(--rand);border-radius:999px;padding:4px 8px}
+#tijdschuif{margin:8px 0 4px}
+#stappen{display:flex;gap:4px}
+#stappen div{flex:1;font-size:11px;color:var(--zacht);border-top:2px solid var(--rand);padding-top:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .2s,border-color .2s}
+#stappen div:hover{color:var(--tekst)}#stappen div.nu{color:var(--tekst);border-color:var(--groen)}#stappen div.klaar{border-color:rgba(0,167,126,.45)}
+#opname.bezig{background:rgba(194,60,60,.25);border-color:rgba(230,80,80,.8)}
+#laad{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);transition:opacity .6s}
+#laad h1{font-size:30px}#laad .pillen{justify-content:center}
+#start{position:fixed;inset:0;z-index:8;display:none;overflow:auto;padding:44px 24px 60px}
+body.start #links,body.start #tijd,body.start #info{display:none!important}
+#start .in{max-width:1060px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+#start header{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap}
+#start h1{font-size:40px;margin:0}#start header p{color:var(--zacht);margin:0 0 6px;font-size:14px;flex:1;min-width:260px}
+#start .vak{position:static;padding:20px 22px}
+#start h2{font:400 20px Georgia,serif;margin:0 0 10px}
+#start .kop{display:flex;align-items:center;gap:7px;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--zacht);margin-bottom:10px}
+#start .kop i{width:7px;height:7px;border-radius:50%;background:var(--groen);display:inline-block}
+#neerzet{border:1.5px dashed var(--rand2);border-radius:14px;padding:30px 20px;text-align:center;transition:border-color .2s,background .2s;cursor:pointer}
+#neerzet:hover,body.sleep #neerzet{border-color:var(--groen);background:rgba(0,167,126,.07)}
+#neerzet b{display:block;font:400 22px Georgia,serif;margin-bottom:6px}#neerzet span{color:var(--zacht)}
+#neerzet .pillen{justify-content:center;margin-top:16px}
+#start button.groot{padding:9px 22px;font-size:14px}
+#startmelding{display:none;margin-top:14px;color:#e0605a}
+.rooster{display:grid;gap:14px;grid-template-columns:repeat(4,1fr)}.rooster.drie{grid-template-columns:repeat(3,1fr)}
+.tegel{border:1px solid var(--rand);border-radius:14px;padding:14px 16px;background:rgba(255,255,255,.025);transition:border-color .2s}
+.tegel:hover{border-color:var(--rand2)}
+.tegel b{display:block;font:400 17px Georgia,serif;margin-bottom:4px}.tegel p{margin:0;color:var(--zacht);font-size:12.5px}
+.tegel .merk{display:inline-block;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--rand);border-radius:999px;padding:1px 8px;margin-bottom:8px;color:var(--zacht)}
+.tegel .merk.goed{border-color:rgba(0,167,126,.6);color:var(--groen)}
+#start ol{margin:0;padding-left:18px;color:var(--zacht)}#start ol li{margin:4px 0}#start ol b{color:var(--tekst);font-weight:600}
+#start table{border-collapse:collapse;width:100%}#start td{padding:5px 0;border-bottom:1px solid var(--rand);vertical-align:top}#start td:first-child{color:var(--zacht);width:46%}
+#recent .pil{margin:0 6px 6px 0}
+@media(max-width:900px){.rooster,.rooster.drie{grid-template-columns:repeat(2,1fr)}#start h1{font-size:30px}}
+body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p{color:var(--zacht);margin:0;max-width:520px;text-align:center}
+#balk{width:240px;height:3px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+#balk i{display:block;height:100%;width:30%;background:var(--groen);border-radius:3px;animation:loop 1.3s ease-in-out infinite}
+@keyframes loop{0%{margin-left:-30%}100%{margin-left:100%}}
+#paneelknop{display:none}
+@media(max-width:820px){#links{width:auto;right:16px;bottom:auto;max-height:46vh}#stappen{display:none}#tijd{left:16px}#info{top:auto;bottom:16px;left:16px;width:auto}}
+</style>
+</head>
+<body>
+<div id="gloed"></div>
+<canvas id="c" tabindex="0"></canvas>
+
+<div id="start"><div class="in">
+  <header><h1 class="vast">3D-viewer</h1><p>Bekijk een bouwmodel interactief in 3D: draaien, doorsnijden, lagen aan en uit, gegevens per element. Het model blijft op je eigen computer; er wordt niets verstuurd.</p>
+    <button class="pil" id="startthema"></button></header>
+  <div class="kaart vak"><div id="neerzet"><b>Sleep je model hierheen</b><span>of kies een bestand: ifc · glb · gltf · fbx · obj</span>
+    <div class="pillen"><button class="pil aan groot" id="startopen">Model openen …</button></div><div id="startmelding"></div></div>
+    <div id="recent" style="display:none;margin-top:14px"><div class="kop"><i></i>Eerder geopend in deze sessie</div><div id="recentlijst"></div></div></div>
+  <div class="kaart vak"><div class="kop"><i style="background:var(--cyaan)"></i>Welk bestand kies je?</div><div class="rooster">
+    <div class="tegel"><span class="merk goed">aanbevolen</span><b>IFC</b><p>Brengt materiaalkleuren, namen, IFC-klasse, GlobalId en Revit-id mee. In Revit: File &gt; Export &gt; IFC.</p></div>
+    <div class="tegel"><span class="merk goed">meest volledig</span><b>GLB uit Revit</b><p>Gemaakt met de knop “Model naar viewer”: materialen, fases, aannemers, Mark en niveau. Hiermee kun je ook de werken afspelen.</p></div>
+    <div class="tegel"><span class="merk">enkel vorm</span><b>FBX</b><p>Geometrie en namen, maar geen materialen uit Revit: het model komt grijs binnen. Kleur het in met “Per discipline”.</p></div>
+    <div class="tegel"><span class="merk">enkel vorm</span><b>GLB · glTF · OBJ</b><p>Modellen uit andere programma’s. Kleuren en texturen komen mee als ze in het bestand zitten.</p></div></div></div>
+  <div class="kaart vak"><div class="kop"><i style="background:var(--paars)"></i>Wat je ermee kunt</div><div class="rooster drie">
+    <div class="tegel"><b>Rondkijken</b><p>Draaien rond het punt onder je muis, schuiven en zoomen naar de cursor. Vaste kijkhoeken: hele model, bovenaanzicht, technieken.</p></div>
+    <div class="tegel"><b>Doorsnijden</b><p>Sneden op drie assen, elk met een schuif, stappen van 10 cm en een knop om de andere kant weg te snijden.</p></div>
+    <div class="tegel"><b>Lagen per discipline</b><p>Wanden, plafonds, leidingen, luchtkanalen, kabelgoten, verlichting, inrichting … apart aan en uit.</p></div>
+    <div class="tegel"><b>Gegevens per element</b><p>Klik op een element voor naam, discipline, omvang, hoogte, id en wat het bestand verder meegeeft.</p></div>
+    <div class="tegel"><b>Zoeken en kleuren</b><p>Zoek op naam, type of nummer. Kleur per materiaal, per discipline of per aannemer.</p></div>
+    <div class="tegel"><b>Werken afspelen</b><p>Bij een model met fases: van bestaande toestand over afbraak naar nieuw, stap voor stap.</p></div></div></div>
+  <div class="rooster" style="grid-template-columns:1fr 1fr"><div class="kaart vak"><div class="kop"><i style="background:var(--amber)"></i>Zo begin je</div>
+    <ol><li><b>Open</b> een model met de knop of sleep het in dit venster.</li><li>Klopt de grootte of ligt het model op zijn kant, pas dan <b>eenheid</b> of <b>Z-as omhoog</b> aan in het paneel links.</li>
+    <li>Zet <b>disciplines</b> aan en uit en gebruik de <b>sneden</b> om binnen te kijken.</li><li>Open een tweede model en <b>wissel</b> met de keuzelijst bovenaan in het paneel.</li></ol></div>
+  <div class="kaart vak"><div class="kop"><i></i>Bediening</div><table>
+    <tr><td>Draaien</td><td>slepen met de linkermuisknop</td></tr><tr><td>Schuiven</td><td>slepen met de rechtermuisknop</td></tr><tr><td>Zoomen</td><td>muiswiel</td></tr>
+    <tr><td>Gegevens tonen</td><td>klik op een element</td></tr><tr><td>Inzoomen op element</td><td>dubbelklik</td></tr><tr><td>Selectie wissen</td><td>Esc</td></tr><tr><td>Werken afspelen of pauzeren</td><td>spatiebalk</td></tr></table></div></div>
+</div></div>
+<div id="laad"><h1>3D-viewer</h1><div id="balk"><i></i></div><p id="laadtekst">3D-model wordt geladen …</p><div class="pillen"><button class="pil aan" id="laadopen" style="display:none">Model openen …</button><button class="pil" id="laadsluit" style="display:none">Sluiten</button></div></div>
+<input type="file" id="bestand" accept=".ifc,.glb,.gltf,.fbx,.obj" hidden>
+
+<aside id="links" class="kaart">
+  <div id="kop" style="position:relative">
+    <button class="pil" id="thema" title="Licht of donker thema"></button>
+    <h1 style="margin-right:74px">3D-viewer</h1>
+    <div class="sub" id="sub"></div>
+  </div>
+  <div id="rol">
+    <div class="label"><i style="background:var(--cyaan)"></i>Model</div>
+    <div style="padding:0 4px 8px"><select id="modelkeuze" title="Wissel tussen de geopende modellen" style="width:100%;padding:6px 10px"></select></div>
+    <div class="pillen" style="align-items:center"><button class="pil" id="open">Model openen …</button>
+      <select id="eenheid" title="Eenheid van het bestand"><option value="m">meter</option><option value="cm">cm</option><option value="mm">mm</option><option value="voet">voet</option><option value="duim">duim</option></select>
+      <label class="vink"><input type="checkbox" id="zop"> Z-as omhoog</label></div>
+    <div class="noot">Open een ifc-, glb-, gltf-, fbx- of obj-bestand, of sleep het in het venster. Een IFC uit Revit brengt materiaalkleuren en gegevens mee; een fbx niet. Klopt de grootte of de stand niet, pas dan eenheid of Z-as aan.</div>
+    <div class="label"><i></i>Zoeken</div>
+    <div style="padding:0 4px"><input id="zoek" type="search" placeholder="Naam, type of nummer …" autocomplete="off"></div>
+    <div class="noot" id="zoekres"></div>
+
+    <div class="label"><i style="background:var(--cyaan)"></i>Kijkhoek</div>
+    <div class="pillen" id="kijk">
+      <button class="pil" data-k="site">Hele site</button>
+      <button class="pil" data-k="boven">Bovenaanzicht</button>
+      <button class="pil" data-k="shop">Shop binnen</button>
+      <button class="pil" data-k="techniek">Technieken</button>
+    </div>
+
+    <div id="werkdeel" style="display:none"><div class="label"><i style="background:var(--groen)"></i>Werken</div>
+    <div class="pillen"><button class="pil" id="werkenknop">Werken afspelen</button></div>
+    <div class="noot">Toont onderaan een balk om van bestaande naar nieuwe toestand te spelen en dat als video op te nemen.</div></div>
+    <div class="label"><i style="background:var(--amber)"></i>Sneden</div>
+    <div class="snede"><span>Hoogte</span><b id="snede-y-h">uit</b><button class="pil" data-stap="y" data-d="-1" title="10 cm terug">−</button><button class="pil" data-stap="y" data-d="1" title="10 cm verder">+</button><button class="pil" data-om="y" title="Andere kant wegsnijden">⇄</button><input id="snede-y" type="range"></div>
+    <div class="snede"><span>Lengte</span><b id="snede-x-h">uit</b><button class="pil" data-stap="x" data-d="-1" title="10 cm terug">−</button><button class="pil" data-stap="x" data-d="1" title="10 cm verder">+</button><button class="pil" data-om="x" title="Andere kant wegsnijden">⇄</button><input id="snede-x" type="range"></div>
+    <div class="snede"><span>Breedte</span><b id="snede-z-h">uit</b><button class="pil" data-stap="z" data-d="-1" title="10 cm terug">−</button><button class="pil" data-stap="z" data-d="1" title="10 cm verder">+</button><button class="pil" data-om="z" title="Andere kant wegsnijden">⇄</button><input id="snede-z" type="range"></div>
+    <div class="noot">Versleep een schuif om in die richting weg te snijden; − en + of het muiswiel op de schuif verplaatsen 10 cm; ⇄ keert de kant om. De sneden werken samen. <span id="snedeuit" style="cursor:pointer;text-decoration:underline">Alles uit</span></div>
+
+    <div class="label"><i style="background:var(--cyaan)"></i>Uit elkaar</div>
+    <div class="snede"><span>Explosie</span><b id="explode-h">uit</b><input id="explode" type="range" min="0" max="100" value="0"></div>
+    <div class="noot">Schuift alle elementen weg van het midden, zodat je ertussen kunt kijken.</div>
+    <div class="label"><i style="background:var(--paars)"></i>Kleuren</div>
+    <div class="pillen" id="kleur">
+      <button class="pil aan" data-m="mat">Materiaal</button>
+      <button class="pil" data-m="groep">Per discipline</button>
+      <button class="pil" data-m="aan">Per aannemer</button>
+    </div>
+
+    <div class="label"><i></i>Disciplines <span id="allegroepen">alles aan/uit</span></div>
+    <div id="groepen"></div>
+
+    <div class="label"><i style="background:var(--amber)"></i>Aannemers <span id="geenaan">toon alles</span></div>
+    <div id="aannemers"></div>
+    <div class="noot">Klik op een aannemer om enkel zijn elementen te tonen. De aannemer is gekoppeld via omvang, ligging of familienaam; wat niet eenduidig is, staat onder “niet gekoppeld”.</div>
+    <div class="label"><i style="background:var(--cyaan)"></i>Bediening en werken</div>
+    <div class="noot" style="margin-top:0">Slepen = draaien · rechtermuisknop = schuiven · wiel = zoomen · klik = info · dubbelklik = inzoomen.<br><br>De balk onderaan speelt de werken af van bestaande naar nieuwe toestand: rood = wordt afgebroken, groen = wordt geplaatst. De volgorde is een logische opbouw ter illustratie, geen planning. Afgebroken delen zijn vereenvoudigde volumes; de bouwvakkers zijn enkel illustratie.<br><br>Draaien gebeurt rond het punt waar je de muis indrukt.</div>
+  </div>
+</aside>
+
+<aside id="info" class="kaart"><button id="sluit" title="Sluiten">×</button><h2 id="inaam"></h2><dl id="idl"></dl></aside>
+<div id="tijd" class="kaart">
+  <div class="boven">
+    <button id="speel" title="Afspelen / pauze">▶</button>
+    <div id="staptitel"></div>
+    <label><input type="checkbox" id="werkers" checked> Bouwvakkers</label>
+    <label><input type="checkbox" id="dakweg"> Dak verbergen</label>
+    <label><input type="checkbox" id="draai" checked> Camera draait mee</label>
+    <select id="tempo" title="Tempo"><option value="30">Traag</option><option value="18" selected>Normaal</option><option value="8">Snel</option></select>
+    <button class="pil" id="opname" title="Speelt de werken af en bewaart ze als videobestand">Video opnemen</button>
+    <button class="pil" id="werkensluit" title="Balk sluiten">×</button>
+  </div>
+  <input id="tijdschuif" type="range" min="0" max="8" step="0.005" value="8">
+  <div id="stappen"></div>
+</div>
+
+<script type="importmap">{"imports":{"three":"./lib/three/three.module.js","three/addons/":"./lib/three/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const $ = s => document.querySelector(s);
+const GROEPEN_STD = [['Wanden','#c9c4b8'],['Vloeren','#8f9aa3'],['Dak en structuur','#7d8a99'],['Gevel, ramen en deuren','#7fc4d6'],['Gevelbekleding en branding','#d1223e'],
+  ['Plafonds','#e6e3da'],['Leidingen','#c77a3a'],['Luchtkanalen','#9fb0bd'],['Kabelgoten','#e2553f'],['Elektriciteit','#28aa50'],['Verlichting','#fad23c'],
+  ['Beveiliging en data','#9664c8'],['HVAC- en koeltoestellen','#78c878'],['Afvoer en sanitair','#c800c8'],['Inrichting','#e68c3c'],['Omgeving','#6eaa46'],['Overige','#8b928e']];
+const D = Object.assign({site: '3D-viewer', nr: '', stand: '', groepen: GROEPEN_STD, aannemers: [], el: {}, sloop: [], stappen: [], leeg: !(window.NIEL && window.NIEL.el)}, window.NIEL || {});
+// model uit Revit (knop Model naar viewer): fases, aannemers en gegevens zitten in het bestand zelf
+const PALET = ['#e68c3c','#50a0dc','#dc3c3c','#fad23c','#78c878','#9664c8','#aa7850','#787882','#00704a','#0040ff','#28aa50','#c84646','#c832a0','#3c78e6','#6eaa46','#1e46be','#d1223e','#96592a','#4fc3d1','#a35fd0'];
+const STAPPEN_STD = [['Bestaande toestand', []], ['Afbraak', []], ['Ruwbouw en gevel', ['Wanden', 'Vloeren', 'Dak en structuur', 'Gevel, ramen en deuren']],
+  ['Technieken', ['Kabelgoten', 'Luchtkanalen', 'Leidingen', 'HVAC- en koeltoestellen', 'Afvoer en sanitair', 'Elektriciteit']], ['Plafonds, verlichting en beveiliging', ['Plafonds', 'Verlichting', 'Beveiliging en data']],
+  ['Inrichting', ['Inrichting', 'Overige']], ['Branding en omgeving', ['Gevelbekleding en branding', 'Omgeving']], ['Nieuwe toestand', []]];
+const CAT_GROEP = {Wanden: 'Walls', Vloeren: 'Floors', 'Dak en structuur': 'Roofs StructuralFraming StructuralColumns Columns StructuralFoundation Stairs Railings Ramps StairsRailing',
+  'Gevel, ramen en deuren': 'Doors Windows CurtainWallPanels CurtainWallMullions', Plafonds: 'Ceilings', Leidingen: 'PipeCurves PipeFitting PipeAccessory PipeInsulations FlexPipeCurves',
+  Luchtkanalen: 'DuctCurves DuctFitting DuctAccessory DuctInsulations FlexDuctCurves DuctTerminal', Kabelgoten: 'CableTray CableTrayFitting Conduit ConduitFitting',
+  Verlichting: 'LightingFixtures LightingDevices', Elektriciteit: 'ElectricalFixtures ElectricalEquipment', 'Beveiliging en data': 'SecurityDevices FireAlarmDevices DataDevices CommunicationDevices TelephoneDevices NurseCallDevices',
+  'HVAC- en koeltoestellen': 'MechanicalEquipment', 'Afvoer en sanitair': 'PlumbingFixtures Sprinklers PlumbingEquipment', Inrichting: 'Furniture FurnitureSystems Casework SpecialityEquipment FoodServiceEquipment GenericModel',
+  Omgeving: 'Topography Site Planting Parking Roads Entourage Toposolid'};
+function rsGroep(naam, u) { if (u.g) { const i = D.groepen.findIndex(q => q[0] === u.g); if (i >= 0) return i; } const g = groepVan(naam); if (g !== D.groepen.length - 1) return g; const c = (u.cat || '').replace('OST_', '');
+  for (const k in CAT_GROEP) if (CAT_GROEP[k].split(' ').includes(c)) return D.groepen.findIndex(q => q[0] === k); return g; }
+function startRS(root, RS) {
+  D.leeg = false; D.rs = RS; D.site = RS.project || D.site; D.nr = RS.nummer || ''; D.stand = RS.datum || ''; D.el = {}; D.sloop = [];
+  const namen = new Set(); let maxF = 0, sloop = false; root.traverse(o => { const u = o.userData; if (u.aan) namen.add(u.aan); if (u.fc > maxF) maxF = u.fc; if (u.fd >= 0) sloop = true; });
+  D.aannemers = RS.aannemers && RS.aannemers.length ? RS.aannemers : [...namen].sort().map((n, i) => [n, PALET[i % PALET.length]]); D.maxF = maxF;
+  D.stappen = maxF > 0 || sloop ? STAPPEN_STD.map(x => [x[0], x[1].map(y => D.groepen.findIndex(g => g[0] === y))]) : [];
+  TMAX = D.stappen.length; tijd = TMAX; kop();
+}
+let vloerY = 0, werkenZicht = false;
+const SFB = {41:'Gevelbekleding en branding',42:'Gevelbekleding en branding',21:'Wanden',22:'Wanden',13:'Vloeren',23:'Vloeren',43:'Vloeren',16:'Dak en structuur',17:'Dak en structuur',
+  27:'Dak en structuur',28:'Dak en structuur',31:'Gevel, ramen en deuren',32:'Gevel, ramen en deuren',35:'Plafonds',45:'Plafonds',52:'Afvoer en sanitair',53:'Afvoer en sanitair',
+  54:'Afvoer en sanitair',74:'Afvoer en sanitair',55:'HVAC- en koeltoestellen',56:'HVAC- en koeltoestellen',57:'HVAC- en koeltoestellen',61:'Elektriciteit',62:'Elektriciteit',
+  63:'Verlichting',64:'Beveiliging en data',65:'Beveiliging en data',66:'Beveiliging en data'};
+function groepVan(n) { const G = x => D.groepen.findIndex(g => g[0] === x);
+  if (/Duct|M_Round|Rectangular|Flex/.test(n)) return G('Luchtkanalen'); if (/Cable Tray/.test(n)) return G('Kabelgoten');
+  if (/Pipe|Elbow|Reducer|Tee - |M_Tee|M_Transition|Brazed|Coupling/.test(n)) return G('Leidingen');
+  if (/System Panel|Mullion|Curtain/.test(n)) return G('Gevel, ramen en deuren'); if (/Ceiling|Soffit/.test(n)) return G('Plafonds');
+  const m = n.match(/(?:^|\s)(\d\d)_/); if (m) { const c = m[1]; if (SFB[c]) return G(SFB[c]); if ('78'.includes(c[0])) return G('Inrichting'); if (c[0] === '9') return G('Omgeving'); }
+  if (/Wall/.test(n)) return G('Wanden'); if (/^Floor/.test(n)) return G('Vloeren'); if (/Roof/.test(n)) return G('Dak en structuur'); return G('Overige'); }
+function kop() { document.querySelectorAll('h1:not(.vast)').forEach(h => h.textContent = D.site); document.title = D.site + ' · 3D-model';
+  $('#sub').textContent = D.nr ? '3D-model ' + D.nr + ' · stand ' + D.stand : D.stand ? 'bestand van ' + D.stand : 'geen model geladen'; }
+function toonStart(melding) { document.body.classList.add('start'); $('#start').style.display = 'block'; $('#laad').style.display = 'none';
+  const M = $('#startmelding'); M.textContent = melding || ''; M.style.display = melding ? 'block' : 'none';
+  const R = $('#recentlijst'); R.innerHTML = ''; modellen.forEach((m, i) => { const b = document.createElement('button'); b.className = 'pil'; b.textContent = m.naam; b.onclick = () => { const K = $('#modelkeuze'); K.value = i; K.onchange({target: K}); }; R.append(b); });
+  $('#recent').style.display = modellen.length ? '' : 'none'; }
+function verbergStart() { document.body.classList.remove('start'); $('#start').style.display = 'none'; }
+function toonLaad(t, klaar) { if (klaar && !elementen.length) return toonStart(t.startsWith('Sleep') ? '' : t); verbergStart(); const L = $('#laad'); L.style.display = 'flex'; L.style.opacity = 1; $('#laadtekst').textContent = t; $('#balk').style.display = klaar ? 'none' : '';
+  $('#laadopen').style.display = klaar ? '' : 'none'; $('#laadsluit').style.display = klaar && elementen.length ? '' : 'none'; }
+function verbergLaad() { const L = $('#laad'); L.style.opacity = 0; setTimeout(() => { if (L.style.opacity === '0') L.style.display = 'none'; }, 650); }
+const fout = t => toonLaad(t, true);
+window.addEventListener('error', e => fout('Laden mislukt: ' + (e.message || 'onbekende fout') + '. Vernieuw de pagina en probeer opnieuw.'));
+
+
+const canvas = $('#c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableRotate = false; controls.enableZoom = false; controls.enableDamping = true; controls.dampingFactor = .08; controls.maxPolarAngle = Math.PI * .98;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5058, 1.6));
+const zon = new THREE.DirectionalLight(0xfff3e0, 2.0); zon.position.set(40, 80, 30); scene.add(zon);
+const tegen = new THREE.DirectionalLight(0xcfe6ff, .7); tegen.position.set(-50, 30, -40); scene.add(tegen);
+
+let vuil = true; const teken = () => { vuil = true; };
+controls.addEventListener('change', teken);
+function maat() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); teken(); }
+addEventListener('resize', maat); maat();
+
+// ---------- thema ----------
+function zetThema(licht) { document.body.classList.toggle('licht', licht); $('#thema').textContent = $('#startthema').textContent = licht ? 'Donker thema' : 'Licht thema'; $('#thema').textContent = licht ? 'Donker' : 'Licht';
+  try { localStorage.setItem('niel3d-thema', licht ? 'licht' : 'donker'); } catch (e) {} }
+{ let t = null; try { t = localStorage.getItem('niel3d-thema'); } catch (e) {} zetThema(t === 'licht'); }
+$('#thema').onclick = $('#startthema').onclick = () => zetThema(!document.body.classList.contains('licht'));
+
+// ---------- model ----------
+const meshes = [];           // alle THREE.Mesh
+const elementen = [];        // {naam, kaal, id, g, a, meshes:[], box}
+const groepAan = D.groepen.map(() => true);
+let aanFilter = null, zoekSet = null, modus = 'mat', gekozen = null;
+const SNEDEN = ['y', 'x', 'z'].map(as => ({as, vlak: new THREE.Plane(), aan: false, om: false}));
+const totaal = new THREE.Box3(), shopBox = new THREE.Box3();
+
+const mk = (hex, o = 1) => new THREE.MeshStandardMaterial({color: hex, roughness: .8, metalness: 0, side: THREE.DoubleSide, transparent: o < 1, opacity: o});
+const matGroep = D.groepen.map(g => mk(g[1]));
+const matAan = D.aannemers.map(a => mk(a[1]));
+const matGrijs = mk('#6f7673', .22); matGrijs.depthWrite = false;
+const matKies = new THREE.MeshStandardMaterial({color: '#00e0a8', emissive: '#00a77e', emissiveIntensity: .6, roughness: .5, side: THREE.DoubleSide});
+
+function b64buf(b) { const s = atob(b), n = s.length, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i); return u.buffer; }
+const draco = new DRACOLoader(); draco.setDecoderPath('lib/draco/');
+const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+const EENHEID = {m: 1, cm: .01, mm: .001, voet: .3048, duim: .0254}; let houder = null, sloopGroep = null;
+function pasMaat() { if (!houder) return; houder.scale.setScalar(EENHEID[$('#eenheid').value] || 1); houder.rotation.x = $('#zop').checked ? -Math.PI / 2 : 0; houder.updateMatrixWorld(true); }
+function wisModel() { stop(); kies(null); if (houder) scene.remove(houder); if (sloopGroep) scene.remove(sloopGroep); houder = sloopGroep = null;
+  meshes.length = 0; elementen.length = 0; ploeg.clear(); werkers.length = 0; aanFilter = null; zoekSet = null; $('#zoek').value = ''; $('#zoekres').textContent = ''; groepAan.fill(true); snedenUit(); }
+// IFC lezen met web-ifc: geometrie, kleur, naam, klasse en GlobalId per element
+const IFC_CDN = new URL('lib/', document.baseURI).href;
+const IFC_GROEP = [[/^IFCWALL|^IFCCURTAINWALL$/, 'Wanden'], [/^IFCSLAB/, 'Vloeren'], [/^IFCROOF|^IFCBEAM|^IFCCOLUMN|^IFCMEMBER|^IFCFOOTING|^IFCPILE|^IFCSTAIR|^IFCRAMP|^IFCRAILING/, 'Dak en structuur'],
+  [/^IFCWINDOW|^IFCDOOR|^IFCPLATE/, 'Gevel, ramen en deuren'], [/^IFCCOVERING/, 'Plafonds'], [/^IFCPIPE/, 'Leidingen'], [/^IFCDUCT|^IFCAIRTERMINAL/, 'Luchtkanalen'],
+  [/^IFCCABLECARRIER/, 'Kabelgoten'], [/^IFCLIGHT|^IFCLAMP/, 'Verlichting'], [/^IFCCABLE|^IFCELECTRIC|^IFCOUTLET|^IFCSWITCH|^IFCJUNCTIONBOX|^IFCPROTECTIVE/, 'Elektriciteit'],
+  [/^IFCSENSOR|^IFCALARM|^IFCCOMMUNICATION|^IFCAUDIOVISUAL|^IFCCONTROLLER/, 'Beveiliging en data'], [/^IFCSANITARY|^IFCWASTE|^IFCTANK|^IFCINTERCEPTOR/, 'Afvoer en sanitair'],
+  [/^IFCFLOW|^IFCENERGY|^IFCDISTRIBUTION|^IFCUNITARY|^IFCCOIL|^IFCFAN|^IFCPUMP|^IFCVALVE|^IFCBOILER|^IFCCHILLER|^IFCCONDENSER|^IFCEVAPORAT|^IFCCOMPRESSOR|^IFCHEATEXCHANGER|^IFCSPACEHEATER|^IFCAIRTO/, 'HVAC- en koeltoestellen'],
+  [/^IFCFURNI|^IFCSYSTEMFURNITURE/, 'Inrichting'], [/^IFCSITE|^IFCGEOGRAPHIC|^IFCCIVIL/, 'Omgeving']];
+async function leesIfc(buf) {
+  const WebIFC = await import(IFC_CDN + 'web-ifc-api.js'), api = new WebIFC.IfcAPI(); api.SetWasmPath(IFC_CDN, true); await api.Init();
+  const id = api.OpenModel(new Uint8Array(buf), {COORDINATE_TO_ORIGIN: true}), root = new THREE.Group(), mats = new Map(), iOv = D.groepen.length - 1;
+  const mat = c => { const k = [c.x, c.y, c.z, c.w].map(v => v.toFixed(3)).join(); if (!mats.has(k)) { const m = new THREE.MeshStandardMaterial({color: new THREE.Color().setRGB(c.x, c.y, c.z, THREE.SRGBColorSpace), roughness: .8,
+      transparent: c.w < 1, opacity: c.w, side: THREE.DoubleSide}); if (c.w < 1) m.depthWrite = false; mats.set(k, m); } return mats.get(k); };
+  api.StreamAllMeshes(id, fm => {
+    let klasse = '', naam = '', guid = '', tag = '';
+    try { klasse = api.GetNameFromTypeCode(api.GetLineType(id, fm.expressID)) || ''; } catch (e) {}
+    if (klasse === 'IFCSPACE' || klasse === 'IFCOPENINGELEMENT') return;
+    try { const l = api.GetLine(id, fm.expressID); naam = l.Name && l.Name.value || ''; guid = l.GlobalId && l.GlobalId.value || ''; tag = l.Tag && l.Tag.value || ''; } catch (e) {}
+    const g = new THREE.Group(); g.name = naam || klasse || 'Element'; let gi = groepVan(g.name);
+    if (gi === iOv) { const r = IFC_GROEP.find(x => x[0].test(klasse)); if (r) gi = D.groepen.findIndex(q => q[0] === r[1]); }
+    g.userData.groep = gi; g.userData.id = tag; g.userData.info = [['IFC-klasse', klasse], ['GlobalId', guid]];
+    for (let i = 0; i < fm.geometries.size(); i++) { const pg = fm.geometries.get(i), geo = api.GetGeometry(id, pg.geometryExpressID);
+      const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize()), ix = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
+      if (ix.length) { const ib = new THREE.InterleavedBuffer(new Float32Array(v), 6), bg = new THREE.BufferGeometry();
+        bg.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); bg.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3)); bg.setIndex(new THREE.BufferAttribute(new Uint32Array(ix), 1));
+        const m = new THREE.Mesh(bg, mat(pg.color)); m.matrixAutoUpdate = false; m.matrix.fromArray(pg.flatTransformation); g.add(m); }
+      geo.delete(); }
+    if (g.children.length) root.add(g);
+  });
+  api.CloseModel(id); if (!root.children.length) throw new Error('geen geometrie gevonden in dit IFC-bestand'); return root;
+}
+// geopende modellen onthouden om te wisselen
+const NIEL0 = window.NIEL ? Object.assign({}, window.NIEL) : null, modellen = [];
+if (NIEL0) modellen.push({naam: NIEL0.site, niel: true});
+function vulKeuze(actief) { const K = $('#modelkeuze'); K.innerHTML = ''; modellen.forEach((m, i) => { const o = document.createElement('option'); o.value = i; o.textContent = m.naam; K.append(o); });
+  K.style.display = modellen.length ? '' : 'none'; if (actief >= 0) K.value = actief; }
+function onthoud(file) { let i = modellen.findIndex(m => m.file && m.file.name === file.name); if (i < 0) { modellen.push({naam: file.name, file}); i = modellen.length - 1; } else modellen[i].file = file; vulKeuze(i); }
+function laadNiel() { toonLaad('“' + NIEL0.site + '” wordt geladen …');
+  setTimeout(() => { wisModel(); Object.assign(D, NIEL0); delete D.leeg; TMAX = D.stappen.length; tijd = TMAX; $('#eenheid').value = 'm'; $('#zop').checked = false; kop();
+    loader.parse(b64buf(NIEL0.glb), '', gltf => opbouw(gltf.scene), e => fout('Het model kon niet gelezen worden: ' + (e.message || e))); }, 30); }
+$('#modelkeuze').onchange = ev => { const m = modellen[+ev.target.value]; if (m.niel) laadNiel(); else laadBestand(m.file); };
+vulKeuze(0);
+async function laadBestand(file) {
+  const ext = file.name.split('.').pop().toLowerCase(); toonLaad('“' + file.name + '” wordt geladen …');
+  try { const buf = await file.arrayBuffer(); let root;
+    if (ext === 'glb' || ext === 'gltf') root = (await new Promise((ok, nok) => loader.parse(buf, '', ok, nok))).scene;
+    else if (ext === 'fbx') { const {FBXLoader} = await import('three/addons/loaders/FBXLoader.js'); root = new FBXLoader().parse(buf, ''); }
+    else if (ext === 'obj') { const {OBJLoader} = await import('three/addons/loaders/OBJLoader.js'); root = new OBJLoader().parse(new TextDecoder().decode(buf)); }
+    else if (ext === 'ifc') root = await leesIfc(buf);
+    else throw new Error('bestandstype .' + ext + ' wordt niet ondersteund (wel: ifc, glb, gltf, fbx, obj)');
+    wisModel(); Object.assign(D, {site: file.name.replace(/\.[^.]+$/, ''), nr: '', stand: new Date(file.lastModified).toLocaleDateString('nl-BE'), el: {}, sloop: [], stappen: [], aannemers: [], leeg: true});
+    TMAX = 0; tijd = 0; $('#eenheid').value = ext === 'fbx' ? 'voet' : 'm'; $('#zop').checked = ext === 'fbx';
+    kop(); opbouw(root); onthoud(file);
+  } catch (e) { console.error(e); toonLaad('Laden mislukt: ' + (e.message || e), true); }
+}
+window.__laad = laadBestand;
+$('#open').onclick = $('#laadopen').onclick = () => $('#bestand').click();
+$('#neerzet').onclick = () => $('#bestand').click();
+$('#laadsluit').onclick = verbergLaad;
+$('#bestand').onchange = ev => { if (ev.target.files[0]) laadBestand(ev.target.files[0]); ev.target.value = ''; };
+addEventListener('dragover', ev => { ev.preventDefault(); document.body.classList.add('sleep'); });
+addEventListener('dragleave', () => document.body.classList.remove('sleep'));
+addEventListener('drop', ev => { ev.preventDefault(); document.body.classList.remove('sleep'); if (ev.dataTransfer.files[0]) laadBestand(ev.dataTransfer.files[0]); });
+$('#eenheid').onchange = $('#zop').onchange = () => { pasMaat(); afwerken(); };
+kop();
+if (D.glb) loader.parse(b64buf(D.glb), '', gltf => { D.glb = null; opbouw(gltf.scene); }, e => fout('Het model kon niet gelezen worden: ' + (e.message || e)));
+else setTimeout(() => { toonDelen(); toonLaad('Sleep een model (ifc, glb, gltf, fbx of obj) in dit venster of klik op “Model openen”.', true); }, 0);
+
+function opbouw(root) {
+  const RS = root.userData && root.userData.rsviewer ? root.userData : null; D.rs = null; if (RS) startRS(root, RS);
+  matAan.length = 0; D.aannemers.forEach(a => matAan.push(mk(a[1])));
+  houder = new THREE.Group(); houder.add(root); scene.add(houder); pasMaat(); houder.updateMatrixWorld(true);
+  const perNaam = new Map();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    let p = o, naam = null;
+    while (p && p !== root.parent) { const n = p.userData && p.userData.name || p.name; if (n && D.el[n]) { naam = n; break; } p = p.parent; }
+    let sleutel = naam, ou = null;
+    if (!naam) { ou = o.parent && o.parent !== root && o.parent.isGroup && o.parent.children.every(c => c.isMesh) ? o.parent : o;
+      naam = ou.userData.name || ou.name || 'Naamloos'; sleutel = D.leeg ? ou.uuid : naam; }
+    let e = perNaam.get(sleutel);
+    if (!e) {
+      const u = ou ? ou.userData : {}, isRS = D.rs && u.id !== undefined;
+      const ga = D.el[naam] || (isRS ? [rsGroep(naam, u), D.aannemers.findIndex(a => a[0] === u.aan), u.fd >= 0 ? 3 : u.fc === D.maxF && D.maxF > 0 ? 1 : 0]
+        : [u.groep >= 0 ? u.groep : groepVan(naam), -1, D.leeg ? 0 : 2]);
+      if (isRS) u.info = [['Categorie', u.catn], ['Mark', u.mark], ['Niveau', u.niv], ['Gemaakt in', D.rs.fasen && D.rs.fasen[u.fc]], ['Gesloopt in', u.fd >= 0 && D.rs.fasen ? D.rs.fasen[u.fd] : ''], ['Gekoppeld model', u.link]];
+      const m = naam.match(/\[(\d+)\]/); const kaal = naam.replace(/\s*\[\d+\].*$/, '');
+      e = {naam, kaal, info: ou && ou.userData.info || null, id: m ? m[1] : ou && ou.userData.id || '', g: ga[0], a: ga[1], f: ga[2] ?? 2, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: naam.toLowerCase()};
+      perNaam.set(sleutel, e); elementen.push(e);
+    }
+    if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach(m => { m.side = THREE.DoubleSide; if (m.opacity < 1) { m.transparent = true; m.depthWrite = false; } });
+    o.userData.mat = o.material; o.userData.e = e; e.meshes.push(o); meshes.push(o);
+  });
+  bouwSloop(); afwerken(); planWerkers(); verbergStart(); verbergLaad();
+}
+function toonDelen() { $('#tijd').style.display = TMAX && werkenZicht ? '' : 'none'; $('#werkdeel').style.display = TMAX ? '' : 'none'; $('#werkenknop').classList.toggle('aan', werkenZicht);
+  document.querySelector('#kijk [data-k=shop]').style.display = D.leeg ? 'none' : ''; document.querySelector('#kijk [data-k=shop]').textContent = D.rs ? 'Binnen' : 'Shop binnen'; document.querySelector('#kijk [data-k=site]').textContent = D.leeg ? 'Hele model' : 'Hele site';
+  const A = $('#aannemers'), zie = D.aannemers.length ? '' : 'none'; A.style.display = zie; A.previousElementSibling.style.display = zie; A.nextElementSibling.style.display = zie;
+  document.querySelector('#kleur [data-m=aan]').style.display = zie; }
+function afwerken() {
+  if (explF) zetExplode(0); $('#explode').value = 0; elementen.forEach(e => e.c0 = null);
+  totaal.makeEmpty(); shopBox.makeEmpty();
+  elementen.forEach(e => { e.box.makeEmpty(); e.meshes.forEach(m => e.box.expandByObject(m)); });
+  const iPlaf = D.groepen.findIndex(g => g[0] === 'Plafonds');
+  elementen.forEach(e => { totaal.union(e.box); if (e.g === iPlaf) shopBox.union(e.box); });
+  vloerY = !D.rs ? 0 : shopBox.isEmpty() ? totaal.min.y : shopBox.min.y - 2.6;
+  if (shopBox.isEmpty()) shopBox.copy(totaal);
+  SNEDEN.forEach(sd => { const sn = $('#snede-' + sd.as); sn.min = Math.floor(totaal.min[sd.as] * 10); sn.max = Math.ceil(totaal.max[sd.as] * 10); sn.value = sn.max; });
+  toonDelen(); planning(); lijsten(); kijk('site', false); zetTijd(TMAX);
+  teken();
+}
+
+// ---------- zichtbaarheid en kleur ----------
+function pasToe() {
+  for (const e of elementen) {
+    const zicht = groepAan[e.g] && (aanFilter === null || e.a === aanFilter) && (!zoekSet || zoekSet.has(e))
+      && tijd >= e.tIn && tijd < e.tOut && !(dakWeg && e.dak);
+    const weg = e.f === 3 && tijd >= 0.55, nieuw = e.f === 1 && tijd < TMAX - .01 && tijd - e.tIn < 0.14;
+    for (const m of e.meshes) {
+      m.visible = zicht;
+      m.material = e === gekozen ? matKies : weg ? matSloop : nieuw ? matNieuw
+        : modus === 'mat' ? m.userData.mat : modus === 'groep' ? matGroep[e.g] : (e.a < 0 ? matGrijs : matAan[e.a]);
+    }
+  }
+  teken();
+}
+function lijsten() {
+  const tg = D.groepen.map(() => 0), ta = D.aannemers.map(() => 0); let los = 0;
+  elementen.forEach(e => { tg[e.g]++; e.a < 0 ? los++ : ta[e.a]++; });
+  const G = $('#groepen'); G.innerHTML = '';
+  D.groepen.forEach((g, i) => { if (!tg[i]) return;
+    const r = rij(g[0], g[1], tg[i]); r.classList.toggle('uit', !groepAan[i]);
+    r.onclick = () => { groepAan[i] = !groepAan[i]; r.classList.toggle('uit', !groepAan[i]); pasToe(); }; G.append(r); });
+  const A = $('#aannemers'); A.innerHTML = '';
+  const volg = D.aannemers.map((a, i) => i).filter(i => ta[i]).sort((x, y) => ta[y] - ta[x]);
+  const maak = (naam, kleur, n, idx) => { const r = rij(naam, kleur, n); r.dataset.a = idx;
+    r.onclick = () => { aanFilter = aanFilter === idx ? null : idx; merkAan(); pasToe(); }; A.append(r); };
+  volg.forEach(i => maak(D.aannemers[i][0], D.aannemers[i][1], ta[i], i));
+  maak('Niet gekoppeld', '#6f7673', los, -1);
+}
+function merkAan() { document.querySelectorAll('#aannemers .rij').forEach(r => r.classList.toggle('kies', aanFilter !== null && +r.dataset.a === aanFilter)); }
+function rij(naam, kleur, n) { const r = document.createElement('div'); r.className = 'rij';
+  r.innerHTML = '<span class="bol"></span><span class="n"></span><span class="t"></span>';
+  r.children[0].style.background = kleur; r.children[1].textContent = naam; r.children[2].textContent = n; r.title = naam; return r; }
+
+$('#allegroepen').onclick = () => { const alles = groepAan.every(Boolean); groepAan.fill(!alles); lijsten(); merkAan(); pasToe(); };
+$('#geenaan').onclick = () => { aanFilter = null; merkAan(); pasToe(); };
+document.querySelectorAll('#kleur .pil').forEach(b => b.onclick = () => { modus = b.dataset.m;
+  document.querySelectorAll('#kleur .pil').forEach(x => x.classList.toggle('aan', x === b)); pasToe(); });
+$('#zoek').addEventListener('input', ev => { const q = ev.target.value.trim().toLowerCase();
+  if (q.length < 2) { zoekSet = null; $('#zoekres').textContent = ''; }
+  else { zoekSet = new Set(elementen.filter(e => e.zoek.includes(q))); $('#zoekres').textContent = zoekSet.size + ' element' + (zoekSet.size === 1 ? '' : 'en') + ' gevonden; de rest is verborgen.'; }
+  pasToe(); });
+
+// ---------- werken: van bestaand naar nieuw ----------
+let TMAX = D.stappen.length, tijd = TMAX, spelen = false, dakWeg = false, opname = null;
+const FASE = ['Bestaand', 'Nieuw', 'Niet gekoppeld', 'Afbraak'];
+const matSloop = new THREE.MeshStandardMaterial({color: '#e2413a', emissive: '#7a1410', emissiveIntensity: .5, roughness: .7, side: THREE.DoubleSide, transparent: true, opacity: .85});
+const matNieuw = new THREE.MeshStandardMaterial({color: '#19d49f', emissive: '#00a77e', emissiveIntensity: .55, roughness: .6, side: THREE.DoubleSide});
+function bouwSloop() {
+  const groep = new THREE.Group(), mats = new Map();
+  const mat = (k, a) => { const s = k + a; if (!mats.has(s)) { const m = mk(k, a); if (a < 1) m.depthWrite = false; mats.set(s, m); } return mats.get(s); };
+  for (const s of D.sloop) {
+    const e = {naam: s.naam + ' ' + s.id, kaal: s.naam, id: s.id, g: s.g, a: s.a, f: 3, tIn: -1, tOut: 99, meshes: [], box: new THREE.Box3(), zoek: (s.naam + ' ' + s.id).toLowerCase()};
+    for (const d of s.delen) {
+      let m;
+      if (d[0] === 'b') { m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(d[4], .005), Math.max(d[6], .005), Math.max(d[5], .005)), mat(d[8], d[9]));
+        m.position.set(d[1], d[3], -d[2]); m.rotation.y = d[7] * Math.PI / 180; }
+      else { m = new THREE.Mesh(new THREE.CylinderGeometry(d[5], d[5], Math.max(d[4] - d[3], .005), 20), mat(d[6], d[7])); m.position.set(d[1], (d[3] + d[4]) / 2, -d[2]); }
+      m.userData.mat = m.material; m.userData.e = e; groep.add(m); e.meshes.push(m); meshes.push(m);
+    }
+    elementen.push(e);
+  }
+  sloopGroep = groep; scene.add(groep); groep.updateMatrixWorld(true);
+  for (const e of elementen) if (e.f === 3) e.meshes.forEach(m => e.box.expandByObject(m));
+}
+function planning() {
+  const cx = e => (e.box.min.x + e.box.max.x) / 2 - (e.box.min.z + e.box.max.z) / 2;
+  const spreid = (lijst, zet) => { lijst.sort((a, b) => cx(a) - cx(b)); lijst.forEach((e, i) => zet(e, i / Math.max(1, lijst.length) * .8)); };
+  spreid(elementen.filter(e => e.f === 3), (e, u) => e.tOut = 1 + u);
+  const gedaan = new Set();
+  D.stappen.forEach((s, k) => { if (!s[1].length) return;
+    const l = elementen.filter(e => e.f === 1 && s[1].includes(e.g)); l.forEach(e => gedaan.add(e)); spreid(l, (e, u) => e.tIn = k + u); });
+  elementen.forEach(e => { if (e.f === 1 && !gedaan.has(e)) e.tIn = 2; });
+  const iDak = D.groepen.findIndex(g => g[0] === 'Dak en structuur'), sb = shopBox;
+  elementen.forEach(e => e.dak = e.g === iDak && e.box.min.y > vloerY + 2.3 && e.box.max.x > sb.min.x - 1 && e.box.min.x < sb.max.x + 1 && e.box.max.z > sb.min.z - 1 && e.box.min.z < sb.max.z + 1);
+  const S = $('#stappen'); S.innerHTML = '';
+  D.stappen.forEach((s, k) => { const d = document.createElement('div'); d.textContent = (k + 1) + ' · ' + s[0]; d.title = s[0];
+    d.onclick = () => { stop(); zetTijd(s[1].length || k === 1 ? k + .999 : k === 0 ? 0 : TMAX); }; S.append(d); });
+}
+function zetTijd(t) {
+  if (!TMAX) { tijd = 0; pasToe(); return; }
+  tijd = Math.max(0, Math.min(TMAX, t)); $('#tijdschuif').value = tijd;
+  const k = Math.min(TMAX - 1, Math.floor(tijd));
+  $('#staptitel').innerHTML = '<small>Stap ' + (k + 1) + ' van ' + TMAX + '</small>'; $('#staptitel').append(D.stappen[k][0]);
+  [...$('#stappen').children].forEach((d, i) => { d.classList.toggle('nu', i === k); d.classList.toggle('klaar', i < k); });
+  pasToe();
+}
+function stop() { spelen = false; controls.autoRotate = false; $('#speel').textContent = '▶'; }
+function start() {
+  if (tijd >= TMAX - .001) zetTijd(0);
+  if (!$('#dakweg').checked) { $('#dakweg').checked = true; dakWeg = true; }
+  const sc = shopBox.getCenter(new THREE.Vector3()), ss = shopBox.getSize(new THREE.Vector3()), d = Math.max(ss.x, ss.z);
+  if (tijd < .01) vliegNaar(new THREE.Vector3(sc.x + d * .2, vloerY + d * .7, sc.z + d * .75), new THREE.Vector3(sc.x, vloerY + 1.2, sc.z), !opname);
+  spelen = true; $('#speel').textContent = '❚❚'; pasToe();
+}
+$('#speel').onclick = () => spelen ? stop() : start();
+// de balk met de werken is een keuze, niet standaard: uit = model in de eindtoestand
+function zetWerken(aan) { werkenZicht = aan; if (!aan) { if (opname) opname.stop(); stop(); zetTijd(TMAX); } toonDelen(); }
+$('#werkenknop').onclick = () => zetWerken(!werkenZicht);
+$('#werkensluit').onclick = () => zetWerken(false);
+$('#tijdschuif').addEventListener('input', ev => { stop(); zetTijd(+ev.target.value); });
+$('#dakweg').onchange = ev => { dakWeg = ev.target.checked; pasToe(); };
+addEventListener('keydown', ev => { if (ev.code === 'Space' && werkenZicht && document.activeElement.tagName !== 'INPUT') { ev.preventDefault(); $('#speel').click(); } });
+
+// ---------- bouwvakkers ----------
+const TQ = new THREE.Quaternion(); const ploeg = new THREE.Group(); ploeg.visible = false; scene.add(ploeg); const werkers = [], NW = 8; let logoMat = null;
+$('#werkers').onchange = teken;
+function maakWerkers() {
+  const wm = c => new THREE.MeshStandardMaterial({color: c, roughness: .8});
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 160; const x = cv.getContext('2d');
+  x.fillStyle = '#0b3a8c'; x.fillRect(0, 0, 256, 160); x.fillStyle = '#ffd200'; x.fillRect(0, 130, 256, 12); x.fillStyle = '#e2231a'; x.fillRect(0, 146, 256, 10);
+  x.fillStyle = '#fff'; x.font = 'bold 112px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Q8', 128, 68);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const M = {jas: wm('#0b3a8c'), band: wm('#ffd200'), broek: wm('#1d2733'), huid: wm('#e0b08a'), helm: wm('#ffd200'), staal: wm('#3a3f44'), hout: wm('#a8743c'),
+    logo: new THREE.MeshStandardMaterial({map: tex, roughness: .8})};
+  logoMat = M.logo;
+  M.band.emissive = new THREE.Color('#6b5800');
+  const G = {been: new THREE.BoxGeometry(.16, .87, .18).translate(0, -.435, 0), romp: new THREE.BoxGeometry(.44, .6, .26), band: new THREE.BoxGeometry(.46, .05, .28),
+    arm: new THREE.BoxGeometry(.12, .6, .12).translate(0, -.3, 0), hand: new THREE.SphereGeometry(.065, 10, 8), hoofd: new THREE.SphereGeometry(.12, 14, 10),
+    helm: new THREE.SphereGeometry(.145, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), rand: new THREE.CylinderGeometry(.17, .17, .02, 16), logo: new THREE.PlaneGeometry(.34, .21),
+    borst: new THREE.PlaneGeometry(.13, .08), steel: new THREE.BoxGeometry(.03, .03, .38), kop: new THREE.BoxGeometry(.16, .08, .08)};
+  for (let i = 0; i < NW; i++) {
+    const g = new THREE.Group(), blok = new THREE.Group(); g.add(blok);
+    const add = (geo, mat, px, py, pz, ouder = blok) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); ouder.add(m); return m; };
+    const w = {g, bL: add(G.been, M.broek, -.1, .87, 0), bR: add(G.been, M.broek, .1, .87, 0), aL: add(G.arm, M.jas, -.29, 1.45, 0), aR: add(G.arm, M.jas, .29, 1.45, 0), taken: []};
+    add(G.romp, M.jas, 0, 1.17, 0); add(G.band, M.band, 0, .98, 0); add(G.band, M.band, 0, 1.1, 0);
+    add(G.logo, M.logo, 0, 1.3, -.132).rotation.y = Math.PI; add(G.borst, M.logo, -.11, 1.36, .132);
+    add(G.hoofd, M.huid, 0, 1.61, 0); add(G.helm, M.helm, 0, 1.63, 0); add(G.rand, M.helm, 0, 1.63, .03);
+    add(G.hand, M.huid, 0, -.62, 0, w.aL); add(G.hand, M.huid, 0, -.62, 0, w.aR);
+    w.hamer = new THREE.Group(); w.hamer.position.set(0, -.62, 0); w.aR.add(w.hamer); add(G.steel, M.hout, 0, 0, .19, w.hamer); add(G.kop, M.staal, 0, 0, .38, w.hamer);
+    w.blok = blok; blok.scale.setScalar(1.3); ploeg.add(g); werkers.push(w);
+  }
+}
+function planWerkers() {
+  const metMensen = !!window.NIEL_MENSEN; $('#werkers').parentElement.style.display = metMensen ? '' : 'none';
+  if (!D.stappen.length || !metMensen) return;
+  maakWerkers();
+  const MS = window.NIEL_MENSEN;
+  if (MS) loader.parse(b64buf(MS.glb), '', g2 => {
+    const ps = g2.scene.children.filter(o => MS.meta[(o.userData.name || o.name).replace('skelet_', '')]); if (!ps.length) return;
+    // hesje: standaard neutraal (oranje, grijze banden, witte helm, geen logo); Q8-kleuren en -logo enkel bij een Q8-model
+    const q8 = /^Q8(\b|_)/i.test(D.site || '');
+    g2.scene.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+      if (m.name === 'Q8 jas') m.color.set(q8 ? '#0b3a8c' : '#ff7a1a'); if (m.name === 'Q8 band') m.color.set(q8 ? '#ffd200' : '#dfe3e6'); if (m.name === 'Q8 helm') m.color.set(q8 ? '#ffd200' : '#f4f4f0'); }); });
+    werkers.forEach((w, i) => { const bron = ps[i % ps.length], mt = MS.meta[(bron.userData.name || bron.name).replace('skelet_', '')], m = SkeletonUtils.clone(bron);
+      m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.updateMatrixWorld(true); w.bot = {};
+      m.traverse(o => { if (o.isSkinnedMesh) o.frustumCulled = false;
+        if (o.isBone) { w.bot[(o.userData.name || o.name).replace(/_\d+$/, '')] = o; o.userData.rest = o.quaternion.clone();
+          o.userData.as = new THREE.Vector3(1, 0, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()).invert()); } });
+      const logo = new THREE.Mesh(new THREE.PlaneGeometry(.2, .125), logoMat); logo.position.set(mt.rugX || 0, .745 * mt.H, -mt.rugY - .008); logo.rotation.y = Math.PI;
+      if (q8) { m.add(logo); logo.updateMatrixWorld(true); if (w.bot.rug) w.bot.rug.attach(logo); }
+      w.blok.visible = false; w.mens = m; w.g.add(m); });
+    teken();
+  }, e => console.warn('personen niet geladen', e));
+  const sb = shopBox, sc = sb.getCenter(new THREE.Vector3()), bs = .8 / 3, V = THREE.Vector3;
+  werkers.forEach((w, i) => { w.thuis = new V(sc.x + (i - (NW - 1) / 2) * 1.3, vloerY, sb.max.z + 3); w.laatst = w.thuis; });
+  const bakken = new Map();
+  for (const e of elementen) { const t = e.f === 3 ? e.tOut : e.f === 1 ? e.tIn : null; if (t === null || t < 1 || t >= TMAX - 1) continue;
+    const k = Math.floor(t / bs + 1e-6); if (!bakken.has(k)) bakken.set(k, []); bakken.get(k).push(e); }
+  [...bakken.keys()].sort((a, b) => a - b).forEach(k => { const l = bakken.get(k), n = Math.min(NW, l.length), vrij = new Set(werkers);
+    for (let j = 0; j < n; j++) { const e = l[Math.floor(j * l.length / n)], c = e.box.getCenter(new V());
+      let w = null, bd = 1e9; for (const v of vrij) { const d = Math.hypot(v.laatst.x - c.x, v.laatst.z - c.z); if (d < bd) { bd = d; w = v; } } vrij.delete(w);
+      const r = Math.min(1.2, Math.hypot(e.box.max.x - e.box.min.x, e.box.max.z - e.box.min.z) / 2) + .45;
+      const dx = w.laatst.x - c.x, dz = w.laatst.z - c.z, dl = Math.hypot(dx, dz) || 1;
+      const laag = e.box.max.y - e.box.min.y < .6 ? e.box.max.y : e.box.min.y, y = laag - vloerY < .6 ? Math.max(vloerY - 1.2, Math.min(vloerY + .3, laag)) : vloerY;
+      const p = new V(c.x + dx / dl * r, y, c.z + dz / dl * r);
+      w.taken.push({t0: k * bs, t1: (k + 1) * bs, p, doel: c, sloop: e.f === 3}); w.laatst = p; } });
+  werkers.forEach(w => w.taken.push({t0: TMAX - 1 + .02, t1: TMAX - 1 + .02 + bs * 2.2, p: w.thuis, doel: null, sloop: false, weg: true}));
+}
+function zetWerkers() {
+  const toon = werkers.length && $('#werkers').checked && tijd > .8 && tijd < TMAX - .55; ploeg.visible = !!toon; if (!toon) return;
+  const ph = performance.now() / 1000;
+  werkers.forEach((w, i) => {
+    let j = -1; for (let k = 0; k < w.taken.length; k++) { if (w.taken[k].t0 <= tijd) j = k; else break; }
+    let pos = w.thuis, loopt = false, werkt = false, kijk = null, tk = null;
+    if (j >= 0) { tk = w.taken[j]; const van = j ? w.taken[j - 1].p : w.thuis, u = (tijd - tk.t0) / ((tk.t1 - tk.t0) * (tk.weg ? 1 : .5));
+      if (u < 1) { const su = u * u * (3 - 2 * u), af = van.distanceTo(tk.p); pos = van.clone().lerp(tk.p, su); loopt = af > .05; w.fase = su * af / 1.4 * Math.PI * 2 + i; kijk = tk.p.clone().sub(van); }
+      else { pos = tk.p; werkt = !tk.weg && tijd < tk.t1 + .03; kijk = tk.doel ? tk.doel.clone().sub(tk.p) : null; } }
+    w.g.position.copy(pos); if (kijk && (Math.abs(kijk.x) + Math.abs(kijk.z) > 1e-4)) w.g.rotation.y = Math.atan2(kijk.x, kijk.z);
+    const s = spelen ? Math.sin(ph * 9 + i) : .5, k = spelen ? Math.sin(ph * 3.2 + i * 2) : .3, hoog = werkt && tk.doel.y - pos.y > 2;
+    w.bL.rotation.x = loopt ? s * .7 : 0; w.bR.rotation.x = loopt ? -s * .7 : 0;
+    if (loopt) { w.aL.rotation.x = -s * .6; w.aR.rotation.x = s * .6; }
+    else if (werkt) { w.aR.rotation.x = (hoog ? -2.7 : -1.3) + k * (tk.sloop ? .7 : .25); w.aL.rotation.x = hoog ? -2.6 + k * .2 : tk.sloop ? -.3 : -1.2 - k * .2; }
+    else { w.aL.rotation.x = 0; w.aR.rotation.x = 0; }
+    w.hamer.visible = !!(tk && tk.sloop);
+    if (w.bot) { const zet = (n, hoek) => { const o = w.bot[n]; if (o) o.quaternion.copy(o.userData.rest).multiply(TQ.setFromAxisAngle(o.userData.as, hoek)); };
+      let dA = 0, sA = 0, dB = 0, sB = 0, aA = 0, aB = 0, rug = 0;
+      if (loopt) { const f = w.fase; dA = -.5 * Math.sin(f); sA = .1 + .8 * Math.max(0, Math.cos(f)); dB = .5 * Math.sin(f); sB = .1 + .8 * Math.max(0, -Math.cos(f));
+        aA = .4 * Math.sin(f); aB = -.4 * Math.sin(f); rug = .06; w.g.position.y += Math.abs(Math.sin(f)) * .02; }
+      else if (werkt) { if (hoog) { rug = -.08; aA = aB = -.9 + k * .2; }
+        else { rug = .15 + k * .06; dA = dB = -.16; sA = sB = .28; aA = -.5 + k * .3; aB = -.2 - k * .1; w.g.position.y -= .02; } }
+      zet('dijA', dA); zet('scheenA', sA); zet('dijB', dB); zet('scheenB', sB); zet('armA', aA); zet('armB', aB); zet('rug', rug); }
+  });
+}
+
+// ---------- video ----------
+const comp = document.createElement('canvas'), ctx = comp.getContext('2d');
+function tekenVideo() {
+  const w = canvas.width & ~1, h = canvas.height & ~1; if (comp.width !== w) comp.width = w; if (comp.height !== h) comp.height = h;
+  const vg = ctx.createLinearGradient(0, 0, 0, h), li = document.body.classList.contains('licht');
+  vg.addColorStop(0, li ? '#bcd9ee' : '#22323f'); vg.addColorStop(.45, li ? '#dbe9f1' : '#1a2630'); vg.addColorStop(1, li ? '#eef1ef' : '#0e1312');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h); ctx.drawImage(canvas, 0, 0);
+  const u = h / 1080, k = Math.min(TMAX - 1, Math.floor(tijd));
+  ctx.fillStyle = 'rgba(11,13,12,.62)'; ctx.fillRect(0, h - 150 * u, w, 150 * u);
+  ctx.fillStyle = '#8b928e'; ctx.font = (22 * u) + 'px Segoe UI, Arial'; ctx.fillText((D.site || '3D-model').toUpperCase() + '  ·  STAP ' + (k + 1) + ' VAN ' + TMAX, 60 * u, h - 100 * u);
+  ctx.fillStyle = '#eceeed'; ctx.font = (46 * u) + 'px Georgia, serif'; ctx.fillText(D.stappen[k][0], 60 * u, h - 48 * u);
+  ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(60 * u, h - 24 * u, w - 120 * u, 4 * u);
+  ctx.fillStyle = '#00a77e'; ctx.fillRect(60 * u, h - 24 * u, (w - 120 * u) * tijd / TMAX, 4 * u);
+}
+$('#opname').onclick = () => {
+  if (opname) { opname.stop(); return; }
+  if (!window.MediaRecorder) { alert('Deze browser kan geen video opnemen. Gebruik Chrome of Edge.'); return; }
+  const soort = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  const stukken = []; tekenVideo();
+  opname = new MediaRecorder(comp.captureStream(30), {mimeType: soort, videoBitsPerSecond: 16e6});
+  opname.ondataavailable = ev => ev.data.size && stukken.push(ev.data);
+  opname.onstop = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(stukken, {type: soort}));
+    a.download = (D.site || '3D-model').replace(/[\\/:*?"<>|]/g, '') + ' - van bestaand naar nieuw.' + (soort.includes('mp4') ? 'mp4' : 'webm'); a.click();
+    opname = null; $('#opname').textContent = 'Video opnemen'; $('#opname').classList.remove('bezig'); stop(); };
+  $('#opname').textContent = 'Stop opname'; $('#opname').classList.add('bezig');
+  zetTijd(0); opname.start(500); start();
+};
+
+// ---------- snede ----------
+function werkSnede(sd) {
+  const sn = $('#snede-' + sd.as), v = +sn.value / 10, n = new THREE.Vector3(); n[sd.as] = sd.om ? 1 : -1;
+  sd.aan = sd.om ? +sn.value > +sn.min : +sn.value < +sn.max; sd.vlak.set(n, sd.om ? -v : v);
+  $('#snede-' + sd.as + '-h').textContent = sd.aan ? v.toFixed(1).replace('.', ',') + ' m' : 'uit';
+  renderer.clippingPlanes = SNEDEN.filter(x => x.aan).map(x => x.vlak); teken();
+}
+SNEDEN.forEach(sd => { $('#snede-' + sd.as).addEventListener('input', () => werkSnede(sd));
+  const stap = d => { const sn = $('#snede-' + sd.as); sn.value = +sn.value + d; werkSnede(sd); };
+  document.querySelectorAll('[data-stap=' + sd.as + ']').forEach(b => b.onclick = () => stap(+b.dataset.d));
+  $('#snede-' + sd.as).addEventListener('wheel', ev => { ev.preventDefault(); stap(ev.deltaY < 0 ? 1 : -1); }, {passive: false});
+  document.querySelector('[data-om=' + sd.as + ']').onclick = ev => { const sn = $('#snede-' + sd.as), was = sd.aan;
+    sd.om = !sd.om; ev.currentTarget.classList.toggle('aan', sd.om); if (!was) sn.value = sd.om ? sn.min : sn.max; werkSnede(sd); }; });
+function snedenUit() { SNEDEN.forEach(sd => { const sn = $('#snede-' + sd.as); sn.value = sd.om ? sn.min : sn.max; werkSnede(sd); }); }
+$('#snedeuit').onclick = snedenUit;
+function zetSnede(h) { snedenUit(); if (h === null) return; const sd = SNEDEN[0], sn = $('#snede-y');
+  if (sd.om) { sd.om = false; document.querySelector('[data-om=y]').classList.remove('aan'); } sn.value = Math.round(h * 10); werkSnede(sd); }
+
+// ---------- uit elkaar ----------
+let explF = 0;
+function zetExplode(f) { explF = f; $('#explode-h').textContent = f ? Math.round(f * 100) + ' %' : 'uit'; if (!meshes.length) return;
+  const c = totaal.getCenter(new THREE.Vector3()), inv = new Map(), d = new THREE.Vector3(), o = new THREE.Vector3();
+  for (const e of elementen) { if (!e.c0) e.c0 = e.box.getCenter(new THREE.Vector3());
+    for (const m of e.meshes) { if (!m.userData.m0) { if (m.matrixAutoUpdate) m.updateMatrix(); m.userData.m0 = m.matrix.clone(); m.matrixAutoUpdate = false; }
+      let iv = inv.get(m.parent); if (!iv) { m.parent.updateWorldMatrix(true, false); iv = m.parent.matrixWorld.clone().invert(); inv.set(m.parent, iv); }
+      d.copy(e.c0).sub(c).multiplyScalar(f).applyMatrix4(iv); o.set(0, 0, 0).applyMatrix4(iv); d.sub(o);
+      m.matrix.copy(m.userData.m0); m.matrix.elements[12] += d.x; m.matrix.elements[13] += d.y; m.matrix.elements[14] += d.z; m.matrixWorldNeedsUpdate = true; } }
+  teken(); }
+$('#explode').addEventListener('input', ev => zetExplode(+ev.target.value / 100));
+
+// ---------- camera ----------
+let vlucht = null;
+function vliegNaar(pos, doel, anim = true) {
+  if (!anim) { vlucht = null; camera.position.copy(pos); controls.target.copy(doel); controls.update(); teken(); return; }
+  vlucht = {p0: camera.position.clone(), d0: controls.target.clone(), p1: pos, d1: doel, t: 0};
+}
+function kijk(k, anim = true) {
+  const c = totaal.getCenter(new THREE.Vector3()), s = totaal.getSize(new THREE.Vector3());
+  const sc = shopBox.getCenter(new THREE.Vector3()), ss = shopBox.getSize(new THREE.Vector3());
+  const r = D.leeg ? Math.max(s.x, s.y, s.z, .2) * 1.25 : Math.max(s.x, s.z), ty = D.leeg ? c.y : vloerY + 1;
+  camera.near = Math.max(.01, Math.min(.1, r / 200)); camera.far = Math.max(2000, r * 20); camera.updateProjectionMatrix();
+  if (k === 'site') { zetSnede(null); vliegNaar(new THREE.Vector3(c.x + r * .55, ty + r * .5 - (D.leeg ? 0 : 1), c.z + r * .75), new THREE.Vector3(c.x, ty, c.z), anim); }
+  if (k === 'boven') { zetSnede(null); vliegNaar(new THREE.Vector3(c.x, (D.leeg ? c.y : 0) + r * 1.15, c.z + .01), new THREE.Vector3(c.x, D.leeg ? c.y : 0, c.z), anim); }
+  if (k === 'shop') { zetSnede(vloerY + 2.4); const d = Math.max(ss.x, ss.z);
+    vliegNaar(new THREE.Vector3(sc.x + d * .15, vloerY + d * .62, sc.z + d * .5), new THREE.Vector3(sc.x, vloerY + .8, sc.z), anim); }
+  if (k === 'techniek') { zetSnede(null); const d = Math.max(ss.x, ss.z);
+    const aan = new Set(['Leidingen', 'Luchtkanalen', 'Kabelgoten', 'HVAC- en koeltoestellen', 'Elektriciteit', 'Verlichting', 'Beveiliging en data', 'Afvoer en sanitair', 'Vloeren', 'Wanden']);
+    D.groepen.forEach((g, i) => groepAan[i] = aan.has(g[0])); lijsten(); merkAan(); pasToe();
+    vliegNaar(new THREE.Vector3(sc.x + d * .3, vloerY + d * .8, sc.z + d * .8), new THREE.Vector3(sc.x, vloerY + 2, sc.z), anim); }
+}
+document.querySelectorAll('#kijk .pil').forEach(b => b.onclick = () => kijk(b.dataset.k));
+
+// ---------- klikken ----------
+const ray = new THREE.Raycaster(), muis = new THREE.Vector2(); let neer = null;
+function raak(ev) {
+  const r = canvas.getBoundingClientRect(); muis.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(muis, camera);
+  const zichtbaar = meshes.filter(m => m.visible);
+  for (const h of ray.intersectObjects(zichtbaar, false)) { if (SNEDEN.some(sd => sd.aan && sd.vlak.distanceToPoint(h.point) < -1e-4)) continue; return h; }
+  return null;
+}
+// zoomen: de camera schuift langs de straal onder de muis, met een stap die afhangt van de afstand tot wat daar ligt.
+// Het draaipunt van de besturing blijft op die afstand voor de camera, zodat zoomen nooit 'vastloopt' na ver inzoomen.
+let zoomD = 0, zoomT = 0;
+canvas.addEventListener('wheel', ev => { ev.preventDefault(); vlucht = null; const nu = performance.now();
+  const h = nu - zoomT > 300 ? raak(ev) : null; if (nu - zoomT > 300) zoomD = h ? h.distance : Math.max(camera.position.distanceTo(controls.target), 1);
+  else { const r = canvas.getBoundingClientRect(); muis.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(muis, camera); }
+  zoomT = nu;
+  const stap = Math.max(-.6, Math.min(.45, -ev.deltaY * .0012)), maat = totaal.isEmpty() ? 10 : totaal.getSize(new THREE.Vector3()).length(), afst = Math.max(zoomD, stap < 0 ? maat * .04 : .4) * stap;
+  camera.position.addScaledVector(ray.ray.direction, afst); zoomD = Math.max(.4, zoomD - afst);
+  const kijkr = camera.getWorldDirection(new THREE.Vector3()); controls.target.copy(camera.position).addScaledVector(kijkr, Math.max(.6, zoomD));
+  controls.update(); teken(); }, {passive: false});
+let draai = null; const vingers = new Set(), AS_Y = new THREE.Vector3(0, 1, 0);
+canvas.addEventListener('pointerdown', ev => { neer = [ev.clientX, ev.clientY]; vlucht = null; vingers.add(ev.pointerId);
+  if (ev.button === 0 && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey) { const h = raak(ev); draai = {x: ev.clientX, y: ev.clientY, p: h ? h.point.clone() : controls.target.clone()}; } });
+addEventListener('pointerup', ev => { vingers.delete(ev.pointerId); draai = null; });
+addEventListener('pointercancel', ev => { vingers.delete(ev.pointerId); draai = null; });
+addEventListener('pointermove', ev => {
+  if (!draai || !(ev.buttons & 1) || vingers.size > 1) return;
+  const dx = ev.clientX - draai.x, dy = ev.clientY - draai.y; draai.x = ev.clientX; draai.y = ev.clientY;
+  const om = q => { for (const v of [camera.position, controls.target]) v.sub(draai.p).applyQuaternion(q).add(draai.p); };
+  om(new THREE.Quaternion().setFromAxisAngle(AS_Y, -dx * .005));
+  const weg = camera.position.clone().sub(controls.target), pool = Math.acos(THREE.MathUtils.clamp(weg.y / weg.length(), -1, 1));
+  const a = THREE.MathUtils.clamp(pool - dy * .005, .03, Math.PI * .97) - pool;
+  const rechts = new THREE.Vector3().crossVectors(AS_Y, weg).normalize();
+  if (rechts.lengthSq() > .5) om(new THREE.Quaternion().setFromAxisAngle(rechts, a));
+  controls.update(); teken();
+});
+canvas.addEventListener('pointerup', ev => { if (!neer || Math.hypot(ev.clientX - neer[0], ev.clientY - neer[1]) > 5 || ev.button !== 0) return;
+  const h = raak(ev); kies(h ? h.object.userData.e : null); });
+canvas.addEventListener('dblclick', ev => { const h = raak(ev); if (!h) return; const e = h.object.userData.e;
+  const c = e.box.getCenter(new THREE.Vector3()), d = Math.max(1.2, e.box.getSize(new THREE.Vector3()).length() * 1.4);
+  const richting = camera.position.clone().sub(controls.target).normalize(); vliegNaar(c.clone().addScaledVector(richting, d), c); });
+function kies(e) {
+  gekozen = e; pasToe(); const I = $('#info');
+  if (!e) { I.style.display = 'none'; return; }
+  const s = e.box.getSize(new THREE.Vector3()), cm = v => Math.round(v * 100);
+  const sfb = (e.kaal.match(/(?:^|\s)(\d\d)_/) || [])[1] || '–';
+  $('#inaam').textContent = e.kaal.replace(/_/g, ' ');
+  const rijen = [['Discipline', D.groepen[e.g][0]], ['Fase', FASE[e.f]], ['Aannemer', e.a < 0 ? 'Niet gekoppeld' : D.aannemers[e.a][0]], ['NL-SfB', sfb],
+    ['Omvang', cm(s.x) + ' × ' + cm(s.z) + ' × ' + cm(s.y) + ' cm (b × d × h)'],
+    ['Hoogte', 'onderkant ' + e.box.min.y.toFixed(2).replace('.', ',') + ' m · bovenkant ' + e.box.max.y.toFixed(2).replace('.', ',') + ' m'],
+    [e.f === 3 ? 'Nummer' : 'Revit-id', e.id || '–']];
+  if (e.info) rijen.push(...e.info.filter(r => r[1]));
+  if (D.leeg) rijen.splice(1, 2);
+  const dl = $('#idl'); dl.innerHTML = '';
+  rijen.forEach(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); });
+  I.style.display = 'block';
+}
+$('#sluit').onclick = () => kies(null);
+addEventListener('keydown', ev => { if (ev.key === 'Escape') kies(null); });
+
+// ---------- lus ----------
+renderer.setAnimationLoop(() => {
+  if (vlucht) { vlucht.t = Math.min(1, vlucht.t + .03); const k = vlucht.t * vlucht.t * (3 - 2 * vlucht.t);
+    camera.position.lerpVectors(vlucht.p0, vlucht.p1, k); controls.target.lerpVectors(vlucht.d0, vlucht.d1, k); if (vlucht.t >= 1) vlucht = null; vuil = true; }
+  const nu = performance.now(), dt = Math.min(.1, (nu - (window.__t || nu)) / 1000); window.__t = nu;
+  if (spelen) { controls.autoRotate = $('#draai').checked; controls.autoRotateSpeed = .5;
+    if (tijd >= TMAX) { if (opname) { if ((window.__eind = (window.__eind || 0) + dt) > 1.5) { window.__eind = 0; opname.stop(); } } else stop(); }
+    else zetTijd(tijd + dt / +$('#tempo').value); }
+  if (controls.update()) vuil = true;
+  if (vuil || opname) { vuil = false; zetWerkers(); renderer.render(scene, camera); if (opname) tekenVideo(); }
+});
+window.__niel = {elementen, meshes, kies, kijk, totaal, shopBox, camera, controls, zetTijd, start, stop, tijd: () => tijd, werkers, ploeg};
+
+// ---------- SuRoCAD-website: model openen via persoonlijke link (?l=...) of als beheerder (?model=...) ----------
+const API = '/api/viewer/';
+setTimeout(async () => {
+  const q = new URLSearchParams(location.search), link = q.get('l'), modelId = q.get('model');
+  if (!link) fetch(API + 'ik', {credentials: 'same-origin'}).then(r => r.ok ? r.json() : {}).then(ik => {
+    if (!ik.beheer) return; const a = document.createElement('a'); a.href = '/viewer/beheer/'; a.textContent = 'Beheer';
+    a.className = 'pil'; a.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:30;padding:5px 14px;color:var(--tekst);text-decoration:none;border:1px solid var(--rand2);border-radius:99px;background:var(--glas);font-size:12px';
+    document.body.append(a); }).catch(() => {});
+  if (!link && !modelId) return;
+  const MB = n => (n / 1048576).toFixed(1).replace('.', ',');
+  try {
+    toonLaad('Model wordt opgehaald …');
+    const r = await fetch(link ? API + 'link/' + encodeURIComponent(link) : API + 'model/' + encodeURIComponent(modelId), {credentials: 'same-origin'});
+    if (!r.ok) throw new Error(r.status === 404 || r.status === 403 ? 'deze link is niet (meer) geldig. Neem contact op met SuRoCAD 3D.' : 'de server antwoordt niet (' + r.status + ')');
+    const m = await r.json(), sleutel = link ? '?l=' + encodeURIComponent(link) : '';
+    const delen = new Array(m.delen); let binnen = 0, volgende = 0;
+    const toon = () => toonLaad('“' + m.naam + '” wordt gedownload … ' + MB(binnen) + ' van ' + MB(m.grootte) + ' MB');
+    toon();
+    const werker = async () => { while (volgende < m.delen) { const n = volgende++;
+      for (let poging = 1; ; poging++) { try {
+          const d = await fetch(API + 'model/' + encodeURIComponent(m.id) + '/deel/' + n + sleutel, {credentials: 'same-origin'});
+          if (!d.ok) throw new Error('download onderbroken (' + d.status + ')');
+          delen[n] = await d.arrayBuffer(); binnen += delen[n].byteLength; toon(); break;
+        } catch (e) { if (poging >= 3) throw e; await new Promise(z => setTimeout(z, 1000 * poging)); } } } };
+    await Promise.all([werker(), werker(), werker(), werker()]);
+    const ext = (m.bestand.split('.').pop() || 'glb').toLowerCase();
+    await laadBestand(new File(delen, m.naam + '.' + ext, {lastModified: m.gemaakt || Date.now()}));
+  } catch (e) { console.error(e); toonLaad('Het model kon niet geladen worden: ' + (e.message || e), true); }
+}, 0);
+</script>
+</body>
+</html>
