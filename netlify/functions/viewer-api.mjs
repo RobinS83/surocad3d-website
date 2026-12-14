@@ -157,12 +157,12 @@ export default async (req) => {
         gemaakt: Date.now(),
         vervalt: dagen > 0 ? Date.now() + dagen * 86_400_000 : null,
       };
-      const token = willekeurig(24);
+      const token = willekeurig(8).slice(0, 10); // korte link: 10 tekens, 60 bits willekeur
       await s.setJSON("links/" + token, link);
-      return json({ token, ...link, url: new URL("/viewer/?l=" + token, req.url).href }, 201);
+      return json({ token, ...link, url: new URL("/v/" + token, req.url).href }, 201);
     }
     if (pad.length === 2 && m === "DELETE") {
-      if (!/^[A-Za-z0-9_-]{20,64}$/.test(pad[1])) return fout(400, "Ongeldige link.");
+      if (!/^[A-Za-z0-9_-]{10,64}$/.test(pad[1])) return fout(400, "Ongeldige link.");
       await s.delete("links/" + pad[1]);
       return json({ ok: true });
     }
