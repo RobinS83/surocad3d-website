@@ -178,8 +178,8 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
       <button class="pil" data-k="techniek">Technieken</button>
     </div>
     <div id="niveaudeel" style="display:none"><div class="label"><i style="background:var(--amber)"></i>Niveaus</div>
-    <div class="pillen" id="niveaus"></div>
-    <div class="noot">Klik op een niveau om enkel dat niveau te tonen, doorgesneden op 1,2 m boven de vloer, zoals een grondplan. “Alle” toont weer alles.</div></div>
+    <div style="padding:0 4px 8px"><select id="niveaus" title="Kies een niveau" style="width:100%;padding:6px 10px"></select></div>
+    <div class="noot">Kies een niveau om enkel dat niveau te tonen, doorgesneden op 1,5 m boven het niveau, zoals een grondplan. Met − en + bij Sneden → Hoogte pas je de snede aan.</div></div>
 
     <div id="werkdeel" style="display:none"><div class="label"><i style="background:var(--groen)"></i>Werken</div>
     <div class="pillen"><button class="pil" id="werkenknop">Werken afspelen</button></div>
@@ -191,8 +191,8 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
     <div class="noot">Versleep een schuif om in die richting weg te snijden; − en + of het muiswiel op de schuif verplaatsen 10 cm; ⇄ keert de kant om. De sneden werken samen. <span id="snedeuit" style="cursor:pointer;text-decoration:underline">Alles uit</span></div>
 
     <div class="label"><i style="background:var(--cyaan)"></i>Uit elkaar</div>
-    <div class="snede"><span>Explosie</span><b id="explode-h">uit</b><input id="explode" type="range" min="0" max="100" value="0"></div>
-    <div class="noot">Schuift alle elementen weg van het midden, zodat je ertussen kunt kijken.</div>
+    <div class="snede"><span>Explosie</span><b id="explode-h">uit</b><input id="explode" type="range" min="0" max="200" value="0"></div>
+    <div class="noot">Tot 100 %: alles schuift uit elkaar vanaf het punt waar je naar kijkt. Verder: elke discipline komt op een eigen laag, gestapeld van laag naar hoog.</div>
     <div class="label"><i style="background:var(--paars)"></i>Kleuren</div>
     <div class="pillen" id="kleur">
       <button class="pil aan" data-m="mat">Materiaal</button>
@@ -486,18 +486,23 @@ function lijsten() {
   volg.forEach(i => maak(D.aannemers[i][0], D.aannemers[i][1], ta[i], i));
   maak('Niet gekoppeld', '#6f7673', los, -1);
 }
+// Hoogte van een niveau = de hoogte waarop de meeste elementen beginnen (muren, deuren, kolommen),
+// niet de onderkant van de vloerplaat of de kanalen tegen het plafond.
+function vloerVan(ys) { const tel = new Map(); let best = ys[0], max = 0;
+  for (const y of ys) { const k = Math.round(y * 20) / 20, n = (tel.get(k) || 0) + 1; tel.set(k, n); if (n > max || (n === max && k < best)) { max = n; best = k; } }
+  return best; }
 function niveaus() {
   // Niveaus uit het model (Revit-knop: 'niv', IFC: bouwlaag), gesorteerd van laag naar hoog.
   const per = new Map();
   for (const e of elementen) if (e.niv && !e.box.isEmpty()) { if (!per.has(e.niv)) per.set(e.niv, []); per.get(e.niv).push(e.box.min.y); }
   const paren = [...per].map(([n, ys]) => [n, ys.sort((a, b) => a - b)[ys.length >> 1]]).sort((a, b) => a[1] - b[1]);
-  niveauY.clear(); per.forEach((ys, n) => niveauY.set(n, ys[Math.floor(ys.length / 4)])); /* vloer = onderste kwart, niet de kanalen tegen het plafond */ const lijst = paren.map(x => x[0]);
+  niveauY.clear(); per.forEach((ys, n) => niveauY.set(n, vloerVan(ys))); const lijst = paren.map(x => x[0]);
   const N = $('#niveaus'); N.innerHTML = ''; $('#niveaudeel').style.display = lijst.length > 1 ? '' : 'none';
-  const knop = (tekst, waarde) => { const b = document.createElement('button'); b.className = 'pil' + (niveauFilter === waarde ? ' aan' : ''); b.textContent = tekst;
-    b.onclick = () => { niveauFilter = niveauFilter === waarde ? null : waarde; niveaus(); pasToe();
-      // Grondplan in 3D: snede op 1,2 m boven de vloer van het gekozen niveau.
-      zetSnede(niveauFilter === null ? null : niveauY.get(niveauFilter) + 1.2); }; N.append(b); };
-  knop('Alle', null); lijst.forEach(n => knop(n, n));
+  const optie = (tekst, waarde) => { const o = document.createElement('option'); o.value = waarde; o.textContent = tekst; N.append(o); };
+  optie('Alle niveaus', ''); lijst.forEach(n => optie(n, n)); N.value = niveauFilter ?? '';
+  N.onchange = () => { niveauFilter = N.value || null; pasToe();
+    // Grondplan in 3D: snede op 1,5 m boven het niveau.
+    zetSnede(niveauFilter === null ? null : niveauY.get(niveauFilter) + 1.5); };
 }
 function merkAan() { document.querySelectorAll('#aannemers .rij').forEach(r => r.classList.toggle('kies', aanFilter !== null && +r.dataset.a === aanFilter)); }
 function rij(naam, kleur, n) { const r = document.createElement('div'); r.className = 'rij';
@@ -712,14 +717,39 @@ function zetSnede(h) { snedenUit(); if (h === null) return; const sd = SNEDEN[0]
   if (sd.om) { sd.om = false; document.querySelector('[data-om=y]').classList.remove('aan'); } sn.value = Math.round(h * 10); werkSnede(sd); }
 
 // ---------- uit elkaar ----------
-let explF = 0;
-function zetExplode(f) { explF = f; $('#explode-h').textContent = f ? Math.round(f * 100) + ' %' : 'uit'; if (!meshes.length) return;
-  const c = totaal.getCenter(new THREE.Vector3()), inv = new Map(), d = new THREE.Vector3(), o = new THREE.Vector3();
+let explF = 0, explC = null, explLagen = null, explSchaal = 1, explHoog = 0;
+// f van 0 tot 1: alles schuift weg van het punt waar je naar kijkt.
+// f van 1 tot 2: elk element schuift naar een eigen laag per discipline (gestapeld, van laag naar hoog).
+function zetExplode(f) { explF = f;
+  $('#explode-h').textContent = !f ? 'uit' : f <= 1 ? Math.round(f * 100) + ' %' : 'per discipline';
+  if (!meshes.length) return;
+  if (!f) { explC = null; explLagen = null; }
+  if (f && !explC) {
+    explC = controls.target.clone();
+    // lagen: disciplines gesorteerd op gemiddelde hoogte, enkel de zichtbare
+    const som = new Map();
+    for (const e of elementen) { if (!e.c0) e.c0 = e.box.getCenter(new THREE.Vector3()); if (!e.meshes.some(m => m.visible)) continue;
+      const v = som.get(e.g) || [0, 0]; v[0] += e.c0.y; v[1]++; som.set(e.g, v); }
+    const volg = [...som].sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1]).map(x => x[0]);
+    const s = totaal.getSize(new THREE.Vector3()), stap = Math.max(s.y * 1.15, Math.max(s.x, s.z) * .25, 2);
+    explLagen = {rang: new Map(volg.map((g, i) => [g, i])), stap, n: volg.length, y0: totaal.min.y};
+  }
+  const t = Math.max(0, f - 1), r = Math.min(1, f) * (1 - t); // radiaal neemt af terwijl de lagen opbouwen
+  const inv = new Map(), d = new THREE.Vector3(), o = new THREE.Vector3(), lag = new THREE.Vector3();
   for (const e of elementen) { if (!e.c0) e.c0 = e.box.getCenter(new THREE.Vector3());
+    lag.set(0, 0, 0);
+    if (t && explLagen) { const k = explLagen.rang.get(e.g); if (k !== undefined) lag.set(0, k * explLagen.stap, 0); }
     for (const m of e.meshes) { if (!m.userData.m0) { if (m.matrixAutoUpdate) m.updateMatrix(); m.userData.m0 = m.matrix.clone(); m.matrixAutoUpdate = false; }
       let iv = inv.get(m.parent); if (!iv) { m.parent.updateWorldMatrix(true, false); iv = m.parent.matrixWorld.clone().invert(); inv.set(m.parent, iv); }
-      d.copy(e.c0).sub(c).multiplyScalar(f).applyMatrix4(iv); o.set(0, 0, 0).applyMatrix4(iv); d.sub(o);
+      d.copy(e.c0).sub(explC || e.c0).multiplyScalar(r).addScaledVector(lag, t).applyMatrix4(iv); o.set(0, 0, 0).applyMatrix4(iv); d.sub(o);
       m.matrix.copy(m.userData.m0); m.matrix.elements[12] += d.x; m.matrix.elements[13] += d.y; m.matrix.elements[14] += d.z; m.matrixWorldNeedsUpdate = true; } }
+  // Camera mee laten uitzoomen en (bij lagen) mee omhoog, zodat het model in beeld blijft.
+  const n = explLagen ? explLagen.n : 1, stap = explLagen ? explLagen.stap : 0;
+  const schaal = (1 + Math.min(1, f) * .9) * (1 - t) + t * Math.max(1.9, 1 + (n * stap) / Math.max(1, totaal.getSize(new THREE.Vector3()).length()) * 1.1);
+  const hoog = t * (n - 1) * stap / 2;
+  if (!vlucht) { const dir = camera.position.clone().sub(controls.target).multiplyScalar(schaal / explSchaal);
+    controls.target.y += hoog - explHoog; camera.position.copy(controls.target).add(dir); controls.update(); }
+  explSchaal = schaal; explHoog = hoog;
   teken(); }
 $('#explode').addEventListener('input', ev => zetExplode(+ev.target.value / 100));
 
