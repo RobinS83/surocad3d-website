@@ -213,6 +213,7 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
     <div class="snede"><span>Lengte</span><b id="snede-x-h">uit</b><button class="pil" data-stap="x" data-d="-1" title="10 cm terug">−</button><button class="pil" data-stap="x" data-d="1" title="10 cm verder">+</button><button class="pil" data-om="x" title="Andere kant wegsnijden">⇄</button><input id="snede-x" type="range"></div>
     <div class="snede"><span>Breedte</span><b id="snede-z-h">uit</b><button class="pil" data-stap="z" data-d="-1" title="10 cm terug">−</button><button class="pil" data-stap="z" data-d="1" title="10 cm verder">+</button><button class="pil" data-om="z" title="Andere kant wegsnijden">⇄</button><input id="snede-z" type="range"></div>
     <div class="noot">Versleep een schuif om in die richting weg te snijden; − en + of het muiswiel op de schuif verplaatsen 10 cm; ⇄ keert de kant om. De sneden werken samen. <span id="snedeuit" style="cursor:pointer;text-decoration:underline">Alles uit</span></div>
+    <div class="pillen"><button class="pil" id="snede2d" title="Leg de actieve snede vast als 2D-tekening">Snede vastleggen in 2D</button></div>
 
     <div class="label"><i style="background:var(--cyaan)"></i>Uit elkaar</div>
     <div class="snede"><span>Explosie</span><b id="explode-h">uit</b><input id="explode" type="range" min="0" max="200" value="0"></div>
@@ -236,8 +237,8 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
   </div>
 </aside>
 
-<div id="plan" style="display:none"><div class="balk2"><b>Grondplan</b><span style="flex:1"></span>
-  <button class="pil export" id="plansvg">Download SVG</button><button class="pil export" id="planpdf">Afdrukken / PDF</button><button class="pil" id="plansluit">Sluiten</button></div>
+<div id="plan" style="display:none"><div class="balk2"><b>Grondplan</b><select id="planniveau" title="Niveau" style="padding:5px 10px;border-radius:99px"></select><span style="flex:1"></span>
+  <button class="pil export" id="plansvg">Download SVG</button><button class="pil" id="planalle" title="PDF met één blad per niveau">Alle niveaus → PDF</button><button class="pil export" id="planpdf">Afdrukken / PDF</button><button class="pil" id="plansluit">Sluiten</button></div>
   <div class="blad"></div></div>
 <aside id="info" class="kaart"><button id="sluit" title="Sluiten">×</button><h2 id="inaam"></h2><dl id="idl"></dl></aside>
 <div id="tijd" class="kaart">
@@ -826,106 +827,165 @@ function zetSnede(h) { snedenUit(); if (h === null) return; const sd = SNEDEN[0]
   if (sd.om) { sd.om = false; document.querySelector('[data-om=y]').classList.remove('aan'); } sn.value = Math.round(h * 10); werkSnede(sd); }
 
 // ---------- grondplan (2D) ----------
-// Snijdt de zichtbare elementen horizontaal (gearceerd met dikke contour) en tekent wat eronder ligt in dunne grijze lijnen,
-// op een A3-blad met schaal, schaalstok en titelblok. Export als SVG of PDF (afdrukken).
-function planHoogte() {
-  const sd = SNEDEN[0];
-  if (niveauFilter !== null && niveauY.has(niveauFilter)) return {h: niveauY.get(niveauFilter) + 1.5, vloer: niveauY.get(niveauFilter), naam: niveauFilter};
-  if (sd.aan && !sd.om) { const h = +$('#snede-y').value / 10; return {h, vloer: h - 1.5, naam: 'snede op ' + h.toFixed(2).replace('.', ',') + ' m'}; }
-  return {h: totaal.min.y + 1.5, vloer: totaal.min.y, naam: niveauY.size ? 'laagste niveau' : 'snede op 1,5 m'};
+// Per niveau: snede op 1,5 m boven het niveau, doorgesneden elementen gearceerd met dikke contour,
+// zichtlijnen eronder in grijs, maatkettingen (cm) boven en links, A3 met schaal en titelblok.
+const PLAN_SNEDE = 1.5;
+function planNiveaus() { return [...niveauY].sort((a, b) => a[1] - b[1]); }
+function standaardNiveau() {
+  const nv = planNiveaus(); if (!nv.length) return null;
+  if (niveauFilter !== null && niveauY.has(niveauFilter)) return niveauFilter;
+  const nul = nv.find(([n]) => /(^|[^0-9])0+([^0-9]|$)|gelijkvloers|ground|rez|begane/i.test(n)); if (nul) return nul[0];
+  const tel = new Map(); elementen.forEach(e => e.niv && tel.set(e.niv, (tel.get(e.niv) || 0) + 1));
+  return [...tel].sort((a, b) => b[1] - a[1])[0][0];
 }
-function maakGrondplan() {
-  if (!elementen.length) return;
-  if (explF) { zetExplode(0); $('#explode').value = 0; }
-  const {h, vloer, naam} = planHoogte(), onder = vloer - .05;
-  const p = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const doorsnede = [], zicht = []; let minX = 1e9, minZ = 1e9, maxX = -1e9, maxZ = -1e9;
-  const groei = (x, z) => { if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z; };
-  for (const e of elementen) {
-    if (!e.meshes.some(m => m.visible) || e.box.max.y < onder || e.box.min.y > h) continue;
-    const snijdt = e.box.min.y < h && e.box.max.y > h, segs = [];
+// Elementen die meetellen: zichtbaar volgens disciplines/fases/zoeken, los van de niveaukeuze in het paneel.
+function planElementen() { const nf = niveauFilter; niveauFilter = null; pasToe(); const lijst = elementen.filter(e => e.meshes.some(m => m.visible)); niveauFilter = nf; pasToe(); return lijst; }
+const MAATGROEPEN = new Set(['Wanden', 'Vloeren', 'Dak en structuur', 'Gevel, ramen en deuren']);
+// Snijvlak loodrecht op as 'as' (x, y of z) op waarde v. 'kant' = +1 of -1: de kant die zichtbaar blijft ((p - v) * kant >= 0).
+// 'tot' (optioneel) = hoe ver achter het vlak nog getekend wordt (bij een grondplan: tot net onder de vloer).
+// Resultaat in 2D-coördinaten (u naar rechts, w naar onder op het blad).
+function verzamelPlan(h, vloer, lijst) { return verzamel({as: 'y', v: h, kant: -1, tot: h - vloer + .05}, lijst); }
+function projectie(as, kant) {
+  if (as === 'y') return p => [p.x, p.z];
+  if (as === 'x') return kant < 0 ? p => [-p.z, -p.y] : p => [p.z, -p.y];
+  return kant < 0 ? p => [p.x, -p.y] : p => [-p.x, -p.y];
+}
+function verzamel(o, lijst) {
+  const {as, v, kant} = o, proj = projectie(as, kant), diep = o.tot ?? Infinity, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const afst = p => (p[as] - v) * kant; // >= 0 = zichtbare kant
+  const doorsnede = [], zicht = []; const bb = {minX: 1e9, minZ: 1e9, maxX: -1e9, maxZ: -1e9};
+  const groei = (x, z) => { if (x < bb.minX) bb.minX = x; if (x > bb.maxX) bb.maxX = x; if (z < bb.minZ) bb.minZ = z; if (z > bb.maxZ) bb.maxZ = z; };
+  for (const e of lijst) {
+    const lo = afst(kant > 0 ? e.box.min : e.box.max), hi = afst(kant > 0 ? e.box.max : e.box.min);
+    if (hi < 0 || lo > diep) continue;
+    const snijdt = lo < 0 && hi > 0, segs = [];
     for (const m of e.meshes) {
-      if (!m.visible || !m.geometry || !m.geometry.attributes.position) continue;
+      if (!m.geometry || !m.geometry.attributes.position) continue;
       m.updateWorldMatrix(true, false); const mw = m.matrixWorld, pos = m.geometry.attributes.position, idx = m.geometry.index;
-      if (snijdt) { // doorsnede: driehoeken snijden met het vlak y = h
-        const n = idx ? idx.count : pos.count;
+      if (snijdt) { const n = idx ? idx.count : pos.count;
         for (let i = 0; i < n; i += 3) {
           a.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mw); b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mw); c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mw);
-          const pts = []; for (const [u, v] of [[a, b], [b, c], [c, a]]) { const du = u.y - h, dv = v.y - h; if ((du < 0) !== (dv < 0)) { const t = du / (du - dv); pts.push([u.x + (v.x - u.x) * t, u.z + (v.z - u.z) * t]); } }
-          if (pts.length === 2) { segs.push(pts); groei(pts[0][0], pts[0][1]); groei(pts[1][0], pts[1][1]); }
-        }
-      }
-      // zichtlijnen: randen (hoek > 30°) onder de snede
+          const pts = []; for (const [p1, p2] of [[a, b], [b, c], [c, a]]) { const d1 = afst(p1), d2 = afst(p2); if ((d1 < 0) !== (d2 < 0)) { const t = d1 / (d1 - d2); pts.push(proj(new THREE.Vector3().lerpVectors(p1, p2, t))); } }
+          if (pts.length === 2) { segs.push(pts); groei(pts[0][0], pts[0][1]); groei(pts[1][0], pts[1][1]); } } }
       if (!m.geometry.userData.randen) m.geometry.userData.randen = new THREE.EdgesGeometry(m.geometry, 30).attributes.position;
       const r = m.geometry.userData.randen;
       for (let i = 0; i < r.count; i += 2) {
         a.fromBufferAttribute(r, i).applyMatrix4(mw); b.fromBufferAttribute(r, i + 1).applyMatrix4(mw);
-        if (a.y > h && b.y > h) continue; if (a.y < onder && b.y < onder) continue;
-        if (a.y > h) a.lerp(b, (a.y - h) / (a.y - b.y)); else if (b.y > h) b.lerp(a, (b.y - h) / (b.y - a.y));
-        if (Math.abs(a.x - b.x) + Math.abs(a.z - b.z) < .005) continue; // verticale randen worden een punt
-        zicht.push(a.x, a.z, b.x, b.z); groei(a.x, a.z); groei(b.x, b.z);
-      }
+        let da = afst(a), db = afst(b);
+        if (da < 0 && db < 0) continue; if (da > diep && db > diep) continue;
+        if (da < 0) { a.lerp(b, da / (da - db)); } else if (db < 0) { b.lerp(a, db / (db - da)); }
+        const pa = proj(a), pb = proj(b);
+        if (Math.abs(pa[0] - pb[0]) + Math.abs(pa[1] - pb[1]) < .005) continue; // loodrecht op het blad: wordt een punt
+        zicht.push(pa[0], pa[1], pb[0], pb[1]); groei(pa[0], pa[1]); groei(pb[0], pb[1]); }
     }
-    if (segs.length) doorsnede.push(ketens(segs));
+    if (segs.length) doorsnede.push({maat: MAATGROEPEN.has(D.groepen[e.g] && D.groepen[e.g][0]), ketens: ketens(segs)});
   }
-  if (minX > maxX) return toonLaad('Op deze hoogte is er niets om te tekenen. Kies een ander niveau of zet de snede anders.', true);
-  toonPlan(doorsnede, zicht, {minX, minZ, maxX, maxZ}, naam);
+  return {doorsnede, zicht, bb};
 }
-// Losse snijlijnen aan elkaar rijgen tot contouren (gesloten = vullen).
 function ketens(segs) {
   const sl = (x, z) => Math.round(x * 1000) + ',' + Math.round(z * 1000), per = new Map(), gebruikt = new Set(), uit = [];
   segs.forEach((s, i) => { for (const k of [sl(...s[0]), sl(...s[1])]) { if (!per.has(k)) per.set(k, []); per.get(k).push(i); } });
   for (let i = 0; i < segs.length; i++) { if (gebruikt.has(i)) continue; gebruikt.add(i);
     const keten = [segs[i][0], segs[i][1]];
     for (let groeit = true; groeit;) { groeit = false; const eind = sl(...keten[keten.length - 1]);
-      for (const j of per.get(eind) || []) { if (gebruikt.has(j)) continue; gebruikt.add(j);
-        keten.push(sl(...segs[j][0]) === eind ? segs[j][1] : segs[j][0]); groeit = true; break; } }
+      for (const j of per.get(eind) || []) { if (gebruikt.has(j)) continue; gebruikt.add(j); keten.push(sl(...segs[j][0]) === eind ? segs[j][1] : segs[j][0]); groeit = true; break; } }
     uit.push({pts: keten, dicht: sl(...keten[0]) === sl(...keten[keten.length - 1]) && keten.length > 3}); }
   return uit;
 }
-function toonPlan(doorsnede, zicht, bb, naam) {
-  const W = 420, H = 297, rand = 10, titelH = 26, vakB = W - 2 * rand - 8, vakH = H - 2 * rand - titelH - 8;
-  const bx = bb.maxX - bb.minX, bz = bb.maxZ - bb.minZ;
+// Maatketting-posities langs één as: randen van doorgesneden muren/kolommen/gevel, samengevoegd binnen 2 cm.
+function maatPunten(doorsnede, as) {
+  const ps = [];
+  for (const d of doorsnede) { if (!d.maat) continue; for (const k of d.ketens) { let lo = 1e9, hi = -1e9; for (const q of k.pts) { const v = q[as]; if (v < lo) lo = v; if (v > hi) hi = v; } ps.push(lo, hi); } }
+  ps.sort((x, y) => x - y); const uit = []; for (const v of ps) if (!uit.length || v - uit[uit.length - 1] > .02) uit.push(v);
+  return uit;
+}
+function svgPlan(data, naam, peil, verticaal) {
+  const {doorsnede, zicht, bb} = data, W = 420, H = 297, rand = 10, titelH = 26, ruimte = 22; // ruimte voor maten
+  const vakX = rand + ruimte, vakY = rand + ruimte, vakB = W - 2 * rand - ruimte - 6, vakH = H - 2 * rand - titelH - ruimte - 6;
+  const bx = Math.max(.1, bb.maxX - bb.minX), bz = Math.max(.1, bb.maxZ - bb.minZ);
   const schaal = [20, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => bx * 1000 / s <= vakB && bz * 1000 / s <= vakH) || 10000;
-  const f = 1000 / schaal, ox = rand + 4 + (vakB - bx * f) / 2 - bb.minX * f, oz = rand + 4 + (vakH - bz * f) / 2 - bb.minZ * f;
-  const X = x => (ox + x * f).toFixed(2), Z = z => (oz + z * f).toFixed(2);
+  const f = 1000 / schaal, ox = vakX + (vakB - bx * f) / 2 - bb.minX * f, oz = vakY + (vakH - bz * f) / 2 - bb.minZ * f;
+  const X = x => +(ox + x * f).toFixed(2), Z = z => +(oz + z * f).toFixed(2);
   let zd = ''; for (let i = 0; i < zicht.length; i += 4) zd += 'M' + X(zicht[i]) + ' ' + Z(zicht[i + 1]) + 'L' + X(zicht[i + 2]) + ' ' + Z(zicht[i + 3]);
   let dv = '', dl = '';
-  // elk element een eigen pad: overlappende elementen (muurhoeken) blijven gearceerd
-  for (const el of doorsnede) { let d = ''; for (const k of el) { d += 'M' + k.pts.map(q => X(q[0]) + ' ' + Z(q[1])).join('L') + (k.dicht ? 'Z' : '');
-    if (!k.dicht) dl += 'M' + k.pts.map(q => X(q[0]) + ' ' + Z(q[1])).join('L'); } if (d) dv += '<path d="' + d + '"/>'; }
+  for (const el of doorsnede) { let d = ''; for (const k of el.ketens) { const p = 'M' + k.pts.map(q => X(q[0]) + ' ' + Z(q[1])).join('L'); d += p + (k.dicht ? 'Z' : ''); if (!k.dicht) dl += p; }
+    if (d) dv += '<path d="' + d + '"/>'; }
   const esc = t => String(t).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[ch]);
+  // bemating
+  let maten = '';
+  const cm = v => Math.round(v * 100);
+  const keten = (ps, horizontaal, pos) => { if (ps.length < 2) return;
+    const L = (a, b, c, d, w) => maten += '<line x1="' + a + '" y1="' + b + '" x2="' + c + '" y2="' + d + '" stroke="#111" stroke-width="' + (w || .18) + '"/>';
+    const P = v => horizontaal ? X(v) : Z(v);
+    if (horizontaal) L(P(ps[0]) - 1.5, pos, P(ps[ps.length - 1]) + 1.5, pos); else L(pos, P(ps[0]) - 1.5, pos, P(ps[ps.length - 1]) + 1.5);
+    ps.forEach(v => { const p = P(v); if (horizontaal) { L(p - .9, pos + .9, p + .9, pos - .9, .35); L(p, pos - 1.5, p, pos + 1.5, .12); } else { L(pos - .9, p + .9, pos + .9, p - .9, .35); L(pos - 1.5, p, pos + 1.5, p, .12); } });
+    for (let i = 1; i < ps.length; i++) { const lengte = ps[i] - ps[i - 1], mid = (P(ps[i]) + P(ps[i - 1])) / 2, t = String(cm(lengte)), past = lengte * f > t.length * 1.25 + .6;
+      const fs = past ? 2.2 : 1.6;
+      if (lengte * f < 1.2) continue;
+      maten += horizontaal ? '<text x="' + mid.toFixed(2) + '" y="' + (pos - .9) + '" font-size="' + fs + '" text-anchor="middle">' + t + '</text>'
+        : '<text x="' + (pos - .9) + '" y="' + mid.toFixed(2) + '" font-size="' + fs + '" text-anchor="middle" transform="rotate(-90 ' + (pos - .9) + ' ' + mid.toFixed(2) + ')">' + t + '</text>'; } };
+  const kx = maatPunten(doorsnede, 0), kz = maatPunten(doorsnede, 1);
+  if (kx.length > 1) { const top = Z(bb.minZ); keten(kx, true, top - 8); keten([kx[0], kx[kx.length - 1]], true, top - 15); }
+  if (kz.length > 1) { const links = X(bb.minX); keten(kz, false, links - 8); keten([kz[0], kz[kz.length - 1]], false, links - 15); }
   const datum = new Date().toLocaleDateString('nl-BE', {day: 'numeric', month: 'long', year: 'numeric'});
-  // schaalstok: 0-5 m of passend
   const stokM = [1, 2, 5, 10, 20, 50, 100, 200].find(m => m * f >= 30) || 500, sx = rand + 6, sy = H - rand - 9;
   let stok = ''; for (let i = 0; i < 5; i++) stok += '<rect x="' + (sx + i * stokM * f / 5).toFixed(2) + '" y="' + sy + '" width="' + (stokM * f / 5).toFixed(2) + '" height="2" fill="' + (i % 2 ? '#fff' : '#111') + '" stroke="#111" stroke-width=".2"/>';
   stok += '<text x="' + sx + '" y="' + (sy - 1.5) + '" font-size="2.6">0</text><text x="' + (sx + stokM * f).toFixed(2) + '" y="' + (sy - 1.5) + '" font-size="2.6" text-anchor="middle">' + stokM + ' m</text>';
-  const tx = W - rand - 150, ty = H - rand - titelH;
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H + '" font-family="Segoe UI, Arial, sans-serif">'
-    + '<defs><pattern id="arcering" patternUnits="userSpaceOnUse" width="1.1" height="1.1" patternTransform="rotate(45)">'
-    + '<rect width="1.1" height="1.1" fill="#fff"/><line x1="0" y1="0" x2="0" y2="1.1" stroke="#222" stroke-width=".18"/></pattern></defs>'
+  const tx = W - rand - 150, ty = H - rand - titelH, peilT = peil === null ? '' : 'Peil ' + (peil >= 0 ? '+' : '') + peil.toFixed(2).replace('.', ',') + ' m · ';
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H + '" font-family="Segoe UI, Arial, sans-serif">'
+    + '<defs><pattern id="arcering" patternUnits="userSpaceOnUse" width="1.1" height="1.1" patternTransform="rotate(45)"><rect width="1.1" height="1.1" fill="#fff"/><line x1="0" y1="0" x2="0" y2="1.1" stroke="#222" stroke-width=".18"/></pattern></defs>'
     + '<rect width="' + W + '" height="' + H + '" fill="#fff"/><rect x="' + rand + '" y="' + rand + '" width="' + (W - 2 * rand) + '" height="' + (H - 2 * rand) + '" fill="none" stroke="#111" stroke-width=".5"/>'
     + '<path d="' + zd + '" fill="none" stroke="#9a9a9a" stroke-width=".13" stroke-linecap="round"/>'
     + '<g fill="url(#arcering)" fill-rule="evenodd" stroke="#000" stroke-width=".45" stroke-linejoin="round">' + dv + '</g>'
     + (dl ? '<path d="' + dl + '" fill="none" stroke="#000" stroke-width=".5"/>' : '')
-    + stok
+    + '<g fill="#111">' + maten + '</g>' + stok
     + '<g transform="translate(' + tx + ',' + ty + ')"><rect width="150" height="' + titelH + '" fill="#fff" stroke="#111" stroke-width=".4"/>'
     + '<line x1="0" y1="11" x2="150" y2="11" stroke="#111" stroke-width=".25"/><line x1="100" y1="11" x2="100" y2="' + titelH + '" stroke="#111" stroke-width=".25"/>'
     + '<text x="4" y="8" font-size="5.2" font-weight="700">' + esc(D.site) + '</text>'
-    + '<text x="4" y="17" font-size="3.4">Grondplan · ' + esc(naam) + '</text><text x="4" y="22.5" font-size="2.8" fill="#555">Snede op 1,5 m boven het niveau · ' + esc(datum) + '</text>'
-    + '<text x="104" y="17" font-size="3.4" font-weight="700">Schaal 1:' + schaal + '</text><text x="104" y="22.5" font-size="2.8" fill="#555">A3 · SuRoCAD 3D</text></g>'
-    + '</svg>';
-  const P = $('#plan'); P.querySelector('.blad').innerHTML = svg; P.style.display = 'flex';
-  P.dataset.naam = (D.site + ' - grondplan ' + naam).replace(/[\\/:*?"<>|]/g, '');
-  P.querySelectorAll('.export').forEach(x => x.style.display = rechten.download ? '' : 'none');
+    + '<text x="4" y="17" font-size="3.4">' + (verticaal ? 'Doorsnede' : 'Grondplan') + ' · ' + esc(naam) + '</text><text x="4" y="22.5" font-size="2.8" fill="#555">' + peilT + (peil === null ? '' : 'snede op 1,5 m · ') + 'maten in cm · ' + esc(datum) + '</text>'
+    + '<text x="104" y="17" font-size="3.4" font-weight="700">Schaal 1:' + schaal + '</text><text x="104" y="22.5" font-size="2.8" fill="#555">A3 · SuRoCAD 3D</text></g></svg>';
 }
-$('#planknop').onclick = () => { try { maakGrondplan(); } catch (e) { console.error(e); toonLaad('Grondplan maken mislukt: ' + (e.message || e), true); } };
+// Eén plan: voor een niveau (naam) of voor de huidige snede ('snede').
+const ASNAAM = {y: 'Hoogte', x: 'Lengte', z: 'Breedte'};
+function snedeInfo(as) { const sd = SNEDEN.find(x => x.as === as), v = +$('#snede-' + as).value / 10; return {sd, v, kant: sd.om ? 1 : -1}; }
+function planVoor(keuze, lijst) {
+  if (keuze.startsWith('snede-')) { const as = keuze.slice(6), {v, kant} = snedeInfo(as), m = v.toFixed(2).replace('.', ',');
+    const data = verzamel(as === 'y' && kant < 0 ? {as, v, kant, tot: PLAN_SNEDE + .05} : {as, v, kant}, lijst);
+    if (data.bb.minX > data.bb.maxX) return null;
+    return as === 'y' ? svgPlan(data, 'horizontale snede op ' + m + ' m', null) : svgPlan(data, ASNAAM[as].toLowerCase() + ' (' + as + ' = ' + m + ' m)', null, true); }
+  const y = niveauY.get(keuze); const data = verzamelPlan(y + PLAN_SNEDE, y, lijst);
+  return data.bb.minX > data.bb.maxX ? null : svgPlan(data, keuze, y);
+}
+function toonPlanVenster(voorkeur) {
+  if (!elementen.length) return;
+  if (explF) { zetExplode(0); $('#explode').value = 0; }
+  const K = $('#planniveau'); K.innerHTML = '';
+  for (const [n, y] of planNiveaus()) { const o = document.createElement('option'); o.value = n; o.textContent = n + ' (' + (y >= 0 ? '+' : '') + y.toFixed(2).replace('.', ',') + ' m)'; K.append(o); }
+  for (const sd of SNEDEN) if (sd.aan) { const o = document.createElement('option'); o.value = 'snede-' + sd.as; o.textContent = 'Snede ' + ASNAAM[sd.as] + ' (' + (+$('#snede-' + sd.as).value / 10).toFixed(2).replace('.', ',') + ' m)'; K.append(o); }
+  if (!K.options.length) return toonLaad('Dit model heeft geen niveaus. Zet eerst bij Sneden een hoogte en klik dan opnieuw op Grondplan.', true);
+  K.value = voorkeur && [...K.options].some(o => o.value === voorkeur) ? voorkeur : (standaardNiveau() || K.options[0].value);
+  $('#planalle').style.display = planNiveaus().length > 1 && rechten.download ? '' : 'none';
+  tekenPlan();
+}
+function tekenPlan() {
+  const P = $('#plan'), keuze = $('#planniveau').value, svg = planVoor(keuze, planElementen());
+  P.querySelector('.blad').innerHTML = svg || '<p style="color:#fff">Op dit niveau is er niets om te tekenen.</p>'; P.style.display = 'flex';
+  P.dataset.naam = (D.site + (keuze.startsWith('snede-') ? ' - snede ' + ASNAAM[keuze.slice(6)].toLowerCase() : ' - grondplan ' + keuze)).replace(/[\\/:*?"<>|]/g, '');
+  P.querySelector('.balk2 b').textContent = keuze.startsWith('snede-') && keuze !== 'snede-y' ? 'Doorsnede' : 'Grondplan';
+  P.querySelectorAll('.export').forEach(x => x.style.display = rechten.download && svg ? '' : 'none');
+}
+function drukAf(titel, svgs) { const w = window.open('', '_blank'); if (!w) return alert('Sta pop-ups toe om af te drukken.');
+  w.document.write('<!DOCTYPE html><title>' + titel + '</title><style>@page{size:A3 landscape;margin:0}html,body{margin:0}svg{width:420mm;height:297mm;display:block;page-break-after:always}</style>' + svgs.join(''));
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 400); }
+$('#snede2d').onclick = () => { const actief = SNEDEN.filter(x => x.aan); if (!actief.length) return toonLaad('Zet eerst een snede (Hoogte, Lengte of Breedte) en klik dan op “Snede vastleggen in 2D”.', true);
+  try { toonPlanVenster('snede-' + (actief.find(x => x.as !== 'y') || actief[0]).as); } catch (e) { console.error(e); toonLaad('Snede vastleggen mislukt: ' + (e.message || e), true); } };
+$('#planknop').onclick = () => { try { toonPlanVenster(); } catch (e) { console.error(e); toonLaad('Grondplan maken mislukt: ' + (e.message || e), true); } };
+$('#planniveau').onchange = () => { try { tekenPlan(); } catch (e) { console.error(e); } };
 $('#plansluit').onclick = () => { $('#plan').style.display = 'none'; };
 $('#plansvg').onclick = () => { const P = $('#plan'), blob = new Blob([P.querySelector('.blad').innerHTML], {type: 'image/svg+xml'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = P.dataset.naam + '.svg'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
-$('#planpdf').onclick = () => { const P = $('#plan'), w = window.open('', '_blank'); if (!w) return alert('Sta pop-ups toe om af te drukken.');
-  w.document.write('<!DOCTYPE html><title>' + P.dataset.naam + '</title><style>@page{size:A3 landscape;margin:0}html,body{margin:0}svg{width:420mm;height:297mm;display:block}</style>' + P.querySelector('.blad').innerHTML);
-  w.document.close(); w.focus(); setTimeout(() => w.print(), 300); };
+$('#planpdf').onclick = () => drukAf($('#plan').dataset.naam, [$('#plan .blad').innerHTML]);
+$('#planalle').onclick = () => { const lijst = planElementen(); drukAf(D.site + ' - grondplannen', planNiveaus().map(([n]) => planVoor(n, lijst)).filter(Boolean)); };
 
 // ---------- uit elkaar ----------
 let explF = 0, explC = null, explRaster = null, explSchaal = 1, explDoel = new THREE.Vector3(), explLabels = null;
