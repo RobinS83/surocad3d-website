@@ -18,7 +18,7 @@ body.licht #gloed{background:
 body.licht .kaart{box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 14px 34px rgba(20,40,30,.14)}
 body.licht button.pil{background:rgba(0,0,0,.03)}body.licht button.pil.aan{background:rgba(0,167,126,.16)}
 body.licht #rol::-webkit-scrollbar-thumb{background:rgba(0,0,0,.18)}
-#thema{position:absolute;right:14px;top:16px;padding:4px 11px;font-size:12px}
+#thema{padding:3px 9px;font-size:11.5px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--tekst);
   font:13px/1.45 "Segoe UI",system-ui,-apple-system,Arial,sans-serif}
@@ -34,8 +34,16 @@ canvas#c{position:fixed;inset:0;z-index:1;display:block;width:100%;height:100%;o
 .kaart{position:fixed;z-index:3;background:linear-gradient(160deg,rgba(255,255,255,.055),rgba(255,255,255,.01)),var(--glas);
   border:1px solid var(--rand);border-radius:18px;backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 18px 40px rgba(0,0,0,.35)}
-#links{left:16px;top:16px;bottom:16px;width:300px;display:flex;flex-direction:column;overflow:hidden}
-#kop{padding:18px 18px 12px;border-bottom:1px solid var(--rand)}
+#links{left:16px;top:16px;bottom:16px;width:var(--paneel,300px);display:flex;flex-direction:column;overflow:hidden;transition:transform .25s ease}
+body.paneel-weg #links{transform:translateX(calc(-100% - 24px))}
+#grip{position:absolute;top:0;right:0;bottom:0;width:7px;cursor:ew-resize;z-index:3}#grip:hover,#grip.actief{background:linear-gradient(90deg,transparent,rgba(0,167,126,.35))}
+#paneelopen{position:fixed;left:14px;top:14px;z-index:25;display:none}body.paneel-weg #paneelopen{display:inline-flex}
+.merk{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:var(--zacht)}
+.merk img{width:22px;height:22px}.merk .ruimte{flex:1}.merk .pil{padding:3px 9px;font-size:11.5px;letter-spacing:0;text-transform:none}
+#rol .label.kop2{cursor:pointer;user-select:none}#rol .label.kop2::after{content:'▾';margin-left:auto;font-size:10px;color:var(--zacht)}
+#rol .label.kop2.dicht::after{content:'▸'}#rol .sectie.dicht{display:none}
+body:not(.uitleg) #rol .noot:not(#zoekres){display:none}
+#kop{padding:14px 18px 12px;border-bottom:1px solid var(--rand)}
 h1{font:400 24px/1.15 Georgia,"Times New Roman",serif;margin:0 0 4px;letter-spacing:.2px}
 .sub{color:var(--zacht);font-size:12px}
 #rol{overflow:auto;padding:6px 12px 14px;flex:1}
@@ -164,10 +172,15 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
 <div id="laad"><h1>3D-viewer</h1><div id="balk"><i></i></div><p id="laadtekst">3D-model wordt geladen …</p><div class="pillen"><button class="pil aan" id="laadopen" style="display:none">Model openen …</button><button class="pil" id="laadsluit" style="display:none">Sluiten</button></div></div>
 <input type="file" id="bestand" accept=".ifc,.glb,.gltf,.fbx,.obj" hidden>
 
+<button class="pil" id="paneelopen" title="Paneel tonen">☰ Menu</button>
 <aside id="links" class="kaart">
+  <div id="grip" title="Sleep om het paneel breder of smaller te maken"></div>
   <div id="kop" style="position:relative">
-    <button class="pil" id="thema" title="Licht of donker thema"></button>
-    <h1 style="margin-right:74px">3D-viewer</h1>
+    <div class="merk"><img src="/logo-transparent-svg.svg" alt="">SuRoCAD 3D<span class="ruimte"></span>
+      <button class="pil" id="uitlegknop" title="Uitleg bij de knoppen tonen of verbergen">ⓘ</button>
+      <button class="pil" id="thema" title="Licht of donker thema"></button>
+      <button class="pil" id="paneelsluit" title="Paneel verbergen (groter 3D-beeld)">⟨</button></div>
+    <h1>3D-viewer</h1>
     <div class="sub" id="sub"></div>
   </div>
   <div id="rol">
@@ -333,7 +346,7 @@ function maat() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, 
 addEventListener('resize', maat); maat();
 
 // ---------- thema ----------
-function zetThema(licht) { document.body.classList.toggle('licht', licht); $('#thema').textContent = $('#startthema').textContent = licht ? 'Donker thema' : 'Licht thema'; $('#thema').textContent = licht ? 'Donker' : 'Licht';
+function zetThema(licht) { document.body.classList.toggle('licht', licht); $('#thema').textContent = $('#startthema').textContent = licht ? 'Donker thema' : 'Licht thema'; $('#thema').textContent = licht ? '☾' : '☀';
   try { localStorage.setItem('niel3d-thema', licht ? 'licht' : 'donker'); } catch (e) {} }
 { let t = null; try { t = localStorage.getItem('niel3d-thema'); } catch (e) {} zetThema(t !== 'donker'); /* standaard licht, tenzij de bezoeker zelf donker koos */ }
 $('#thema').onclick = $('#startthema').onclick = () => zetThema(!document.body.classList.contains('licht'));
@@ -478,7 +491,7 @@ function toonDelen() { $('#tijd').style.display = TMAX && werkenZicht ? '' : 'no
   const heeftTechniek = telGroep(['Leidingen', 'Luchtkanalen', 'Kabelgoten', 'HVAC- en koeltoestellen', 'Afvoer en sanitair']) >= 10;
   document.querySelector('#kijk [data-k=techniek]').style.display = heeftTechniek ? '' : 'none';
   document.querySelector('#kijk [data-k=site]').textContent = D.leeg ? 'Hele model' : 'Hele site';
-  const A = $('#aannemers'), zie = D.aannemers.length ? '' : 'none'; A.style.display = zie; A.previousElementSibling.style.display = zie; A.nextElementSibling.style.display = zie;
+  const A = $('#aannemers'), zie = D.aannemers.length ? '' : 'none', S = A.closest('.sectie'); A.style.display = zie; if (S) { S.style.display = zie; S.previousElementSibling.style.display = zie; } else { A.previousElementSibling.style.display = zie; A.nextElementSibling.style.display = zie; }
   document.querySelector('#kleur [data-m=aan]').style.display = zie; }
 function afwerken() {
   if (explF) zetExplode(0); $('#explode').value = 0; elementen.forEach(e => e.c0 = null);
@@ -941,6 +954,7 @@ function svgPlan(data, naam, peil, verticaal) {
     + '<g fill="#111">' + maten + '</g>' + stok
     + '<g transform="translate(' + tx + ',' + ty + ')"><rect width="150" height="' + titelH + '" fill="#fff" stroke="#111" stroke-width=".4"/>'
     + '<line x1="0" y1="11" x2="150" y2="11" stroke="#111" stroke-width=".25"/><line x1="100" y1="11" x2="100" y2="' + titelH + '" stroke="#111" stroke-width=".25"/>'
+    + (LOGO ? '<image href="' + LOGO + '" x="137" y="1.2" width="9.5" height="9.5"/>' : '')
     + '<text x="4" y="8" font-size="5.2" font-weight="700">' + esc(D.site) + '</text>'
     + '<text x="4" y="17" font-size="3.4">' + (verticaal ? 'Doorsnede' : 'Grondplan') + ' · ' + esc(naam) + '</text><text x="4" y="22.5" font-size="2.8" fill="#555">' + peilT + (peil === null ? '' : 'snede op 1,5 m · ') + 'maten in cm · ' + esc(datum) + '</text>'
     + '<text x="104" y="17" font-size="3.4" font-weight="700">Schaal 1:' + schaal + '</text><text x="104" y="22.5" font-size="2.8" fill="#555">A3 · SuRoCAD 3D</text></g></svg>';
@@ -1138,6 +1152,40 @@ renderer.setAnimationLoop(() => {
   if (controls.update()) vuil = true;
   if (vuil || opname) { vuil = false; zetWerkers(); renderer.render(scene, camera); if (opname) tekenVideo(); }
 });
+// ---------- paneel: inklapbare secties, breedte, verbergen, uitleg ----------
+(function () {
+  const OPEN = new Set(['Model', 'Kijkhoek', 'Niveaus', 'Fases', 'Versies vergelijken']);
+  let stand = {}; try { stand = JSON.parse(localStorage.getItem('svw-secties') || '{}'); } catch (e) {}
+  document.querySelectorAll('#rol .label').forEach(l => {
+    const naam = l.firstChild && l.childNodes.length ? [...l.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : l.textContent.trim();
+    const body = document.createElement('div'); body.className = 'sectie';
+    while (l.nextSibling && !(l.nextSibling.classList && l.nextSibling.classList.contains('label'))) body.append(l.nextSibling);
+    l.after(body); l.classList.add('kop2');
+    const dicht = naam in stand ? stand[naam] : !OPEN.has(naam);
+    l.classList.toggle('dicht', dicht); body.classList.toggle('dicht', dicht);
+    l.addEventListener('click', ev => { if (ev.target !== l && ev.target.closest('span[id]')) return; // 'alles aan/uit' e.d. blijven werken
+      const d = !l.classList.contains('dicht'); l.classList.toggle('dicht', d); body.classList.toggle('dicht', d);
+      stand[naam] = d; try { localStorage.setItem('svw-secties', JSON.stringify(stand)); } catch (e) {} });
+  });
+  // breedte
+  const zetB = b => { b = Math.max(240, Math.min(620, b)); document.body.style.setProperty('--paneel', b + 'px'); return b; };
+  try { const b = +localStorage.getItem('svw-paneel'); if (b) zetB(b); } catch (e) {}
+  const grip = $('#grip'); let sleep = null;
+  grip.addEventListener('pointerdown', ev => { sleep = {x: ev.clientX, b: $('#links').getBoundingClientRect().width}; grip.classList.add('actief'); grip.setPointerCapture(ev.pointerId); });
+  grip.addEventListener('pointermove', ev => { if (sleep) zetB(sleep.b + ev.clientX - sleep.x); });
+  grip.addEventListener('pointerup', ev => { if (!sleep) return; const b = zetB(sleep.b + ev.clientX - sleep.x); sleep = null; grip.classList.remove('actief'); try { localStorage.setItem('svw-paneel', b); } catch (e) {} });
+  // verbergen / tonen
+  const zetWeg = w => { document.body.classList.toggle('paneel-weg', w); try { localStorage.setItem('svw-paneelweg', w ? '1' : ''); } catch (e) {} };
+  $('#paneelsluit').onclick = () => zetWeg(true); $('#paneelopen').onclick = () => zetWeg(false);
+  try { if (localStorage.getItem('svw-paneelweg')) zetWeg(true); } catch (e) {}
+  // uitleg
+  const zetU = u => { document.body.classList.toggle('uitleg', u); $('#uitlegknop').classList.toggle('aan', u); try { localStorage.setItem('svw-uitleg', u ? '1' : ''); } catch (e) {} };
+  $('#uitlegknop').onclick = () => zetU(!document.body.classList.contains('uitleg'));
+  try { zetU(!!localStorage.getItem('svw-uitleg')); } catch (e) {}
+})();
+// Logo als data-URI, zodat het in geëxporteerde SVG's mee zit.
+let LOGO = '';
+fetch('/logo-transparent-svg.svg').then(r => r.ok ? r.text() : '').then(t => { if (t) LOGO = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(t))); }).catch(() => {});
 window.__niel = {scene, elementen, meshes, kies, kijk, totaal, shopBox, camera, controls, zetTijd, start, stop, tijd: () => tijd, werkers, ploeg};
 
 // ---------- SuRoCAD-website: model openen via persoonlijke link (?l=...) of als beheerder (?model=...) ----------
