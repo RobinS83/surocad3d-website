@@ -120,6 +120,11 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 @keyframes loop{0%{margin-left:-30%}100%{margin-left:100%}}
 #paneelknop{display:none}
 .snel{cursor:pointer;text-decoration:underline}
+#boom .bt{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;user-select:none}
+#boom .bt:hover{background:var(--veld)}#boom .bt.actief{background:rgba(0,167,126,.18);font-weight:600}
+#boom .bt .pijl{width:10px;color:var(--zacht);font-size:10px}#boom .bt .v{margin-left:auto;color:var(--zacht);font-size:11px}
+#boom .kind{margin-left:12px;border-left:1px dashed var(--rand);padding-left:4px}
+#boom .wortel{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--zacht);padding:2px 8px 6px}
 @media(max-width:820px){#links{width:auto;right:16px;bottom:auto;max-height:46vh}#stappen{display:none}#tijd{left:16px}#info{top:auto;bottom:16px;left:16px;width:auto}}
 </style>
 </head>
@@ -163,6 +168,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
   </div>
   <div id="rol">
     <div class="label"><i style="background:var(--cyaan)"></i>Model</div>
+    <div id="boom" style="display:none;padding:0 4px 10px"></div>
     <div id="versiedeel" style="display:none;padding:0 4px 8px"><select id="versiekeuze" title="Kies een versie van dit model" style="width:100%;padding:6px 10px"></select></div>
     <div style="padding:0 4px 8px"><select id="modelkeuze" title="Wissel tussen de geopende modellen" style="width:100%;padding:6px 10px"></select></div>
     <div class="pillen" style="align-items:center"><button class="pil" id="open">Model openen …</button>
@@ -988,7 +994,26 @@ async function openVersie(id) {
   D.site = v.naam; kop(); // de naam uit beheer, niet de technische naam uit het bestand
   toonVersies();
 }
+// ---------- mappenboom (klantlink naar een map) ----------
+const boomDicht = new Set();
+async function openProject(p) { online.project = p.id; online.versies = p.versies; tekenBoom(); await openVersie(p.versies[0].id); }
+function tekenBoom() {
+  const B = $('#boom'); if (!online || !online.boom) { B.style.display = 'none'; return; }
+  B.style.display = ''; B.innerHTML = '';
+  const kop = document.createElement('div'); kop.className = 'wortel'; kop.textContent = online.boom.naam; B.append(kop);
+  const rij = (tekst, pijl, v) => { const d = document.createElement('div'); d.className = 'bt'; d.innerHTML = '<span class="pijl"></span><span class="n"></span><span class="v"></span>';
+    d.children[0].textContent = pijl; d.children[1].textContent = tekst; d.children[2].textContent = v || ''; return d; };
+  const teken = (knoop, doel) => {
+    for (const m of knoop.mappen) { const open = !boomDicht.has(m.id); // standaard open; klik = open/dicht
+      const r = rij('📁 ' + m.naam, open ? '▾' : '▸'); r.onclick = () => { open ? boomDicht.add(m.id) : boomDicht.delete(m.id); tekenBoom(); };
+      doel.append(r); if (open) { const k = document.createElement('div'); k.className = 'kind'; teken(m, k); doel.append(k); } }
+    for (const p of knoop.projecten) { const r = rij(p.naam, '', 'v' + p.versies[0].versie); if (p.id === online.project) r.classList.add('actief');
+      r.onclick = () => { if (p.id !== online.project) { stopVergelijk(); openProject(p).catch(e => toonLaad('Laden mislukt: ' + (e.message || e), true)); } }; doel.append(r); }
+  };
+  teken(online.boom, B);
+}
 function toonVersies() {
+  if (online && online.boom) $('#modelkeuze').style.display = 'none';
   if (!online || online.versies.length < 2) { $('#versiedeel').style.display = 'none'; $('#vglonline').style.display = 'none'; return; }
   const K = $('#versiekeuze'); K.innerHTML = '';
   online.versies.forEach((v, i) => { const o = document.createElement('option'); o.value = v.id; o.textContent = versieLabel(v) + (i === 0 ? ' (nieuwste)' : ''); K.append(o); });
@@ -1014,6 +1039,12 @@ setTimeout(async () => {
     const r = await fetch(link ? API + 'link/' + encodeURIComponent(link) : API + 'model/' + encodeURIComponent(modelId), {credentials: 'same-origin'});
     if (!r.ok) throw new Error(r.status === 404 || r.status === 403 ? 'deze link is niet (meer) geldig. Neem contact op met SuRoCAD 3D.' : 'de server antwoordt niet (' + r.status + ')');
     const m = await r.json();
+    if (m.type === 'map') {
+      online = {sleutel, boom: m, versies: []}; tekenBoom();
+      const eerste = (function zoek(n) { if (n.projecten.length) return n.projecten[0]; for (const k of n.mappen) { const x = zoek(k); if (x) return x; } return null; })(m);
+      if (!eerste) throw new Error('deze map bevat (nog) geen modellen');
+      await openProject(eerste); return;
+    }
     online = {sleutel, versies: m.versies && m.versies.length ? m.versies : [m]};
     await openVersie(m.id);
   } catch (e) { console.error(e); toonLaad('Het model kon niet geladen worden: ' + (e.message || e), true); }

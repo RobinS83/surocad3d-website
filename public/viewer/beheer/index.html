@@ -48,6 +48,13 @@ button:disabled{opacity:.5;cursor:default}
 .nieuwlink{display:none;gap:.6rem;align-items:end;flex-wrap:wrap;margin-top:.8rem;background:var(--kaart2);border-radius:8px;padding:.8rem}
 .nieuwlink>div{flex:1;min-width:160px}
 .leeg{color:var(--zacht);font-size:.9rem}
+.map{border:1px solid var(--rand2);border-radius:10px;padding:.9rem 1rem;margin:.9rem 0;background:rgba(255,255,255,.015)}
+.map>.map-kop{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.map>.map-kop b{font-size:1.02rem}.map>.map-kop .tel{color:var(--zacht);font-size:.8rem}.map>.map-kop .ruimte{flex:1}
+.map .map-inhoud{margin-left:1.1rem;border-left:1px dashed var(--rand2);padding-left:1rem}
+.map .model:first-of-type{padding-top:1.2rem;border-top:1px solid var(--rand2)}
+.mapkeuze{display:flex;align-items:center;gap:.4rem;font-size:.8rem;color:var(--grijs)}
+.mapkeuze select{width:auto;padding:.3rem .5rem;font-size:.8rem}
 .versie{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;font-size:.85rem;padding:.45rem .2rem;border-bottom:1px dashed var(--rand2)}
 .versie .nr{font-weight:700;color:var(--goud2);min-width:2.2rem}.versie .info{color:var(--zacht);flex:1;min-width:180px}
 .versie label{display:flex;align-items:center;gap:.35rem;margin:0;font-size:.8rem;color:var(--grijs);cursor:pointer}
@@ -88,6 +95,9 @@ button:disabled{opacity:.5;cursor:default}
           <div><label for="project">Hoort bij</label><select id="project"><option value="">Nieuw project</option></select></div>
           <div id="naamvak"><label for="naam">Naam die de klant ziet</label><input type="text" id="naam" placeholder="bv. Woning Peeters" maxlength="120"></div>
         </div>
+        <div class="rij" id="mapvak">
+          <div><label for="uploadmap">In map</label><select id="uploadmap"></select></div><div></div>
+        </div>
         <div class="rij">
           <div><label for="bestand">Bestand</label><input type="file" id="bestand" accept=".glb,.gltf,.ifc,.fbx,.obj" required></div>
           <div><div class="melding" id="herkend" style="margin-top:1.6rem"></div></div>
@@ -100,7 +110,7 @@ button:disabled{opacity:.5;cursor:default}
 
     <section class="kaart">
       <div class="kop">Projecten, versies en klantlinks</div>
-      <h2>Overzicht</h2>
+      <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h2 style="flex:1">Overzicht</h2><button class="licht klein" id="nieuwemap">+ Nieuwe map</button></div>
       <p class="uitleg">Een klantlink hoort bij een project: de klant ziet altijd de nieuwste versie die “zichtbaar voor klant” staat, en kan oudere versies kiezen en vergelijken. Trek een link in en hij werkt onmiddellijk niet meer.</p>
       <div id="lijst"><p class="leeg">Laden …</p></div>
     </section>
@@ -144,19 +154,76 @@ async function kopieer(tekst, knop) {
   catch { prompt('Kopieer deze link:', tekst); }
 }
 
-let projecten = [];
+let projecten = [], mappen = [];
+const opNaam = (a, b) => a.naam.localeCompare(b.naam, 'nl');
+// Alle mappen als ingesprongen lijst (voor keuzelijsten); 'zonder' sluit een map en haar submappen uit.
+function mapLijst(zonder) { const uit = []; const loop = (ouder, d) => mappen.filter(m => (m.ouder || null) === ouder && m.id !== zonder).sort(opNaam).forEach(m => { uit.push([m.id, '\u00a0\u00a0'.repeat(d) + (d ? '└ ' : '') + m.naam]); loop(m.id, d + 1); }); loop(null, 0); return uit; }
+function vulMapKeuze(sel, waarde, zonder, leeg = 'Geen map (hoofdniveau)') { sel.innerHTML = ''; sel.append(el('option', {value: ''}, leeg)); mapLijst(zonder).forEach(([id, n]) => sel.append(el('option', {value: id}, n))); sel.value = waarde || ''; }
+const telIn = id => { let n = projecten.filter(p => p.map === id).length; mappen.filter(m => m.ouder === id).forEach(m => n += telIn(m.id)); return n; };
+function tekenInhoud(doel, ouder) {
+  mappen.filter(m => (m.ouder || null) === ouder).sort(opNaam).forEach(m => doel.append(mapBlok(m)));
+  projecten.filter(p => (p.map || null) === ouder).forEach(p => doel.append(projectBlok(p)));
+}
+async function maakMap(ouder) { const naam = prompt(ouder ? 'Naam van de submap:' : 'Naam van de nieuwe map (bv. de klant of het project):'); if (!naam || !naam.trim()) return;
+  try { await vraag('mappen', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam: naam.trim(), ouder})}); laadLijst(); } catch (e) { alert(e.message); } }
+function mapBlok(m) {
+  const blok = el('div', {class: 'map'}), inhoud = el('div', {class: 'map-inhoud'});
+  const verplaats = el('select'); vulMapKeuze(verplaats, m.ouder || '', m.id, 'Hoofdniveau');
+  verplaats.onchange = async () => { try { await vraag('mappen/' + m.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({ouder: verplaats.value || null})}); laadLijst(); } catch (e) { alert(e.message); laadLijst(); } };
+  const n = telIn(m.id);
+  blok.append(el('div', {class: 'map-kop'}, el('span', {}, '📁'), el('b', {}, m.naam), el('span', {class: 'tel'}, n + (n === 1 ? ' model' : ' modellen')), el('div', {class: 'ruimte'}),
+    el('span', {class: 'mapkeuze'}, 'in', verplaats),
+    el('button', {class: 'klein', onclick: () => { nl.style.display = nl.style.display === 'flex' ? 'none' : 'flex'; nl.querySelector('input').focus(); }}, '+ Klantlink voor map'),
+    el('button', {class: 'licht klein', onclick: () => maakMap(m.id)}, '+ Submap'),
+    el('button', {class: 'licht klein', onclick: async () => { const naam = prompt('Nieuwe naam van de map:', m.naam); if (!naam || naam.trim() === m.naam) return;
+      try { await vraag('mappen/' + m.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam: naam.trim()})}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Hernoemen'),
+    el('button', {class: 'gevaar klein', onclick: async () => { if (!confirm('Map “' + m.naam + '” wissen? De modellen en submappen erin blijven bestaan en schuiven één niveau omhoog. Klantlinks naar deze map vervallen.')) return;
+      try { await vraag('mappen/' + m.id, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Wissen')));
+  const nl = linkFormulier({map: m.id}); blok.append(nl);
+  if ((m.links || []).length) blok.append(linkLijst(m.links));
+  tekenInhoud(inhoud, m.id);
+  if (!inhoud.children.length) inhoud.append(el('p', {class: 'leeg', style: 'font-size:.82rem;margin:.5rem 0'}, 'Lege map. Steek er een model in via “Map” bij het model, of laad op “In map”.'));
+  blok.append(inhoud); return blok;
+}
+function linkFormulier(doel) {
+  const klant = el('input', {type: 'text', placeholder: 'bv. Jan Peeters', maxlength: '120'});
+  const dagen = el('select', {}, el('option', {value: '0'}, 'Geen vervaldatum'), el('option', {value: '30'}, '30 dagen'), el('option', {value: '90'}, '90 dagen'), el('option', {value: '365'}, '1 jaar'));
+  return el('div', {class: 'nieuwlink'},
+    el('div', {}, el('label', {}, 'Voor wie is de link?'), klant),
+    el('div', {style: 'max-width:200px'}, el('label', {}, 'Geldig'), dagen),
+    el('button', {class: 'klein', onclick: async ev => { ev.target.disabled = true;
+      try { const r = await vraag('links', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...doel, klant: klant.value, dagen: +dagen.value})});
+        try { await navigator.clipboard.writeText(r.url); } catch {} await laadLijst(); }
+      catch (e) { alert(e.message); ev.target.disabled = false; } }}, 'Link maken en kopiëren'));
+}
+function linkLijst(lijst) {
+  const links = el('div', {class: 'links'});
+  for (const l of lijst) {
+    const url = location.origin + (l.token.length <= 12 ? '/v/' : '/viewer/?l=') + l.token, vervallen = l.vervalt && l.vervalt < Date.now();
+    const info = 'gemaakt ' + datum(l.gemaakt) + ' · ' + (l.vervalt ? (vervallen ? 'vervallen op ' : 'geldig tot ') + datum(l.vervalt) : 'geen vervaldatum');
+    links.append(el('div', {class: 'link' + (vervallen ? ' vervallen' : '')},
+      el('span', {class: 'klant'}, l.klant), el('span', {class: 'info'}, info),
+      el('button', {class: 'licht klein', onclick: ev => kopieer(url, ev.target)}, 'Link kopiëren'),
+      el('a', {class: 'knop licht klein', href: url, target: '_blank'}, 'Test'),
+      el('button', {class: 'gevaar klein', onclick: async () => { if (!confirm('Link voor “' + l.klant + '” intrekken? Hij werkt daarna niet meer.')) return;
+        try { await vraag('links/' + l.token, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Intrekken')));
+  }
+  return links;
+}
+$('#nieuwemap').onclick = () => maakMap(null);
 async function laadLijst() {
   const L = $('#lijst');
   try {
     const data = await vraag('modellen'); projecten = data.projecten; toonPrullenbak(data.prullenbak || []);
     const P = $('#project'), keuze = P.value; P.innerHTML = '<option value="">Nieuw project</option>';
     projecten.forEach(p => P.append(el('option', {value: p.id}, p.naam + ' (nu v' + p.versies[0].versie + ')'))); P.value = keuze; P.onchange();
+    mappen = data.mappen || []; vulMapKeuze($('#uploadmap'), $('#uploadmap').value || '');
     L.innerHTML = '';
-    if (!projecten.length) { L.append(el('p', {class: 'leeg'}, 'Nog geen modellen. Laad hierboven je eerste model op.')); return; }
-    for (const p of projecten) L.append(projectBlok(p));
+    if (!projecten.length && !mappen.length) { L.append(el('p', {class: 'leeg'}, 'Nog geen modellen. Laad hierboven je eerste model op.')); return; }
+    tekenInhoud(L, null);
   } catch (e) { L.innerHTML = ''; L.append(el('p', {class: 'melding fout'}, e.message)); }
 }
-$('#project').onchange = () => { const nieuw = !$('#project').value; $('#naamvak').style.display = nieuw ? '' : 'none'; $('#naam').required = nieuw;
+$('#project').onchange = () => { const nieuw = !$('#project').value; $('#naamvak').style.display = nieuw ? '' : 'none'; $('#mapvak').style.display = nieuw ? '' : 'none'; $('#naam').required = nieuw;
   const p = projecten.find(x => x.id === $('#project').value);
   $('#herkend').className = 'melding ok'; $('#herkend').textContent = p ? 'Wordt v' + (p.versies[0].versie + 1) + ' van “' + p.naam + '”' : ''; };
 // Bestandsnaam zonder extensie en zonder revisiecode op het einde (_C05, -v2, R3, 003); lange projectnummers blijven
@@ -195,8 +262,11 @@ function toonPrullenbak(lijst) {
 }
 function projectBlok(p) {
   const blok = el('div', {class: 'model'}), laatste = p.versies.find(v => v.klaar);
+  const mapSel = el('select'); vulMapKeuze(mapSel, p.map || '', null, 'Geen map');
+  mapSel.onchange = async () => { try { await vraag('projecten/' + p.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({map: mapSel.value || null})}); laadLijst(); } catch (e) { alert(e.message); } };
   blok.append(el('div', {class: 'model-kop'},
     el('b', {}, p.naam), el('span', {}, p.versies.length + (p.versies.length === 1 ? ' versie' : ' versies') + ' · laatst ' + datum(p.laatst)), el('div', {class: 'ruimte'}),
+    el('span', {class: 'mapkeuze'}, 'Map', mapSel),
     ...(laatste ? [el('button', {class: 'klein', onclick: () => { nl.style.display = nl.style.display === 'flex' ? 'none' : 'flex'; nl.querySelector('input').focus(); }}, '+ Klantlink'),
       el('button', {class: 'licht klein', onclick: async () => { const n = prompt('Naam die de klant ziet voor dit project:', p.naam); if (!n || n.trim() === p.naam) return;
         try { await vraag('projecten/' + p.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam: n.trim()})}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Naam wijzigen'),
@@ -259,7 +329,7 @@ $('#oplaadform').onsubmit = async ev => {
   if (!f) return;
   knop.disabled = true; M.className = 'melding'; B.style.display = 'block'; B.firstElementChild.style.width = '0';
   try {
-    const m = await vraag('modellen', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam, project, bestand: f.name, grootte: f.size})});
+    const m = await vraag('modellen', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam, project, map: $('#uploadmap').value || null, bestand: f.name, grootte: f.size})});
     let klaar = 0, volgende = 0;
     const toon = () => { B.firstElementChild.style.width = (klaar / m.delen * 100) + '%'; M.textContent = 'Opladen … ' + klaar + ' van ' + m.delen + ' delen (' + MB(Math.min(f.size, klaar * m.deelGrootte)) + ' van ' + MB(f.size) + ')'; };
     toon();
