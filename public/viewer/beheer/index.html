@@ -104,6 +104,13 @@ button:disabled{opacity:.5;cursor:default}
       <p class="uitleg">Een klantlink hoort bij een project: de klant ziet altijd de nieuwste versie die “zichtbaar voor klant” staat, en kan oudere versies kiezen en vergelijken. Trek een link in en hij werkt onmiddellijk niet meer.</p>
       <div id="lijst"><p class="leeg">Laden …</p></div>
     </section>
+
+    <section class="kaart" id="prullenbakvak" style="display:none">
+      <div class="kop">Prullenbak</div>
+      <h2>Gewiste versies</h2>
+      <p class="uitleg">Gewiste versies blijven 30 dagen bewaard en kan je terugzetten. Daarna worden ze automatisch definitief gewist. Klantlinks van een project blijven bestaan zolang er nog een versie (of een versie in de prullenbak) is.</p>
+      <div id="prullenbak"></div>
+    </section>
   </div>
 </main>
 
@@ -141,7 +148,7 @@ let projecten = [];
 async function laadLijst() {
   const L = $('#lijst');
   try {
-    projecten = (await vraag('modellen')).projecten;
+    const data = await vraag('modellen'); projecten = data.projecten; toonPrullenbak(data.prullenbak || []);
     const P = $('#project'), keuze = P.value; P.innerHTML = '<option value="">Nieuw project</option>';
     projecten.forEach(p => P.append(el('option', {value: p.id}, p.naam + ' (nu v' + p.versies[0].versie + ')'))); P.value = keuze; P.onchange();
     L.innerHTML = '';
@@ -160,6 +167,32 @@ $('#bestand').onchange = () => { const f = $('#bestand').files[0]; if (!f) retur
   if (p) { $('#project').value = p.id; $('#project').onchange(); $('#herkend').textContent += ' (herkend aan de bestandsnaam; pas aan bij “Hoort bij” als dat niet klopt)'; }
   else if (!$('#project').value && !$('#naam').value) $('#naam').value = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '); };
 
+async function download(v, knop) {
+  const oud = knop.textContent; knop.disabled = true;
+  try {
+    const delen = [];
+    for (let n = 0; n < v.delen; n++) { knop.textContent = Math.round(n / v.delen * 100) + ' %';
+      const r = await fetch(API + 'model/' + encodeURIComponent(v.id) + '/deel/' + n, {credentials: 'same-origin'});
+      if (!r.ok) throw new Error('Download mislukt (' + r.status + ').'); delen.push(await r.arrayBuffer()); }
+    const a = el('a', {href: URL.createObjectURL(new Blob(delen)), download: v.bestand}); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { alert(e.message); }
+  finally { knop.textContent = oud; knop.disabled = false; }
+}
+function toonPrullenbak(lijst) {
+  const P = $('#prullenbak'); P.innerHTML = ''; $('#prullenbakvak').style.display = lijst.length ? '' : 'none';
+  for (const v of lijst) {
+    const dagen = Math.max(0, Math.ceil((v.wegOp - Date.now()) / 86400000));
+    P.append(el('div', {class: 'versie'},
+      el('span', {class: 'nr'}, 'v' + v.versie),
+      el('span', {class: 'info'}, v.naam + ' · ' + v.bestand + ' · ' + MB(v.grootte) + ' · gewist op ' + datum(v.verwijderd) + ' · nog ' + dagen + (dagen === 1 ? ' dag' : ' dagen')),
+      el('button', {class: 'klein', onclick: async () => { try { await vraag('modellen/' + v.id + '/terugzetten', {method: 'POST'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Terugzetten'),
+      el('button', {class: 'licht klein', onclick: ev => download(v, ev.target)}, 'Download'),
+      el('button', {class: 'gevaar klein', onclick: async () => {
+        if (!confirm('v' + v.versie + ' van “' + v.naam + '” DEFINITIEF wissen? Dit kan niet ongedaan gemaakt worden.')) return;
+        try { await vraag('modellen/' + v.id + '?definitief=1', {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Definitief wissen')));
+  }
+}
 function projectBlok(p) {
   const blok = el('div', {class: 'model'}), laatste = p.versies.find(v => v.klaar);
   blok.append(el('div', {class: 'model-kop'},
@@ -178,10 +211,11 @@ function projectBlok(p) {
       el('span', {class: 'nr'}, 'v' + v.versie),
       el('span', {class: 'info'}, v.bestand + ' · ' + MB(v.grootte) + ' · ' + datum(v.gemaakt) + (v.klaar ? '' : ' · onvolledig opgeladen')),
       ...(v.klaar ? [el('label', {title: 'Zichtbaar voor klanten met een link naar dit project'}, vink, 'zichtbaar voor klant'),
-        el('a', {class: 'knop licht klein', href: '/viewer/?model=' + encodeURIComponent(v.id), target: '_blank'}, 'Bekijken')] : []),
+        el('a', {class: 'knop licht klein', href: '/viewer/?model=' + encodeURIComponent(v.id), target: '_blank'}, 'Bekijken'),
+        el('button', {class: 'licht klein', title: 'Het opgeladen bestand terug downloaden', onclick: ev => download(v, ev.target)}, 'Download')] : []),
       el('button', {class: 'gevaar klein', onclick: async () => {
         const laatsteVersie = p.versies.length === 1;
-        if (!confirm('Versie v' + v.versie + ' van “' + p.naam + '” wissen?' + (laatsteVersie ? ' Dit is de enige versie: ook de klantlinks vervallen.' : ''))) return;
+        if (!confirm('Versie v' + v.versie + ' van “' + p.naam + '” naar de prullenbak verplaatsen? Je kan ze 30 dagen terugzetten.' + (laatsteVersie ? ' Zolang ze in de prullenbak zit, zien klanten dit project niet.' : ''))) return;
         try { await vraag('modellen/' + v.id, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Wissen')));
   }
 

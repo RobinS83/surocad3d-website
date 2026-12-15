@@ -50,3 +50,12 @@ Als je het wachtwoord wijzigt, word je overal afgemeld. Klantlinks blijven gewoo
 - Hou je verbruik in het oog via Netlify → Team → Usage. Comprimeer grote modellen (draco via de Revit-knop).
 - Laat de GitHub-repo **publiek**. Het Free-plan kan deployen vanaf een publieke repo; bij een private repo
   kan Netlify om een betaald plan vragen.
+
+## Projecten, versies en veiligheid
+- Een **project** bevat versies (v1, v2, ...). Een klantlink hoort bij een project en toont altijd de nieuwste zichtbare versie.
+- Nieuwe versie: kies het bestand. Een gelijkaardige naam (alleen de revisiecode verschilt, bv. `_C05` → `_C06`)
+  wordt automatisch herkend. Anders kies je het project zelf bij "Hoort bij".
+- **Naam wijzigen** past de naam aan die de klant ziet. Versies en links blijven.
+- **Wissen** verplaatst een versie naar de **prullenbak**. Daar kan je ze 30 dagen terugzetten. Daarna wordt ze automatisch definitief gewist.
+- **Download** geeft je het opgeladen bestand terug.
+- Bewaar de originelen (Revit en glb) ook op OneDrive: de viewer is een publicatiekopie, geen backup.
