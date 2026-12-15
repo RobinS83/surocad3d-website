@@ -40,8 +40,16 @@ body.paneel-weg #links{transform:translateX(calc(-100% - 24px))}
 #paneelopen{position:fixed;left:14px;top:14px;z-index:25;display:none}body.paneel-weg #paneelopen{display:inline-flex}
 .merk{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:var(--zacht)}
 .merk img{width:22px;height:22px}.merk .ruimte{flex:1}.merk .pil{padding:3px 9px;font-size:11.5px;letter-spacing:0;text-transform:none}
-#rol .label.kop2{cursor:pointer;user-select:none}#rol .label.kop2::after{content:'▾';margin-left:auto;font-size:10px;color:var(--zacht)}
-#rol .label.kop2.dicht::after{content:'▸'}#rol .sectie.dicht{display:none}
+#rol .label i{display:none}
+#rol .label.kop2{cursor:pointer;user-select:none;margin:0 -12px;padding:13px 20px 13px 18px;border-top:1px solid var(--rand);
+  font-size:11px;font-weight:600;letter-spacing:1.3px;color:var(--tekst);transition:background .15s}
+#rol > .label.kop2:first-child{border-top:0}#rol .label.kop2:hover{background:var(--veld)}
+#rol .label.kop2>span{font-weight:400;letter-spacing:0;text-transform:none;font-size:11.5px;color:var(--zacht);margin-left:auto;margin-right:14px}
+#rol .label.kop2>span:hover{color:var(--tekst);text-decoration:underline}
+#rol .label.kop2::after{content:'';margin-left:auto;width:7px;height:7px;border-right:1.6px solid var(--zacht);border-bottom:1.6px solid var(--zacht);transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s ease}
+#rol .label.kop2>span+*::after,#rol .label.kop2:has(>span)::after{margin-left:0}
+#rol .label.kop2.dicht::after{transform:rotate(-45deg)}
+#rol .sectie{padding:2px 0 14px}#rol .sectie.dicht{display:none}
 body:not(.uitleg) #rol .noot:not(#zoekres){display:none}
 #kop{padding:14px 18px 12px;border-bottom:1px solid var(--rand)}
 h1{font:400 24px/1.15 Georgia,"Times New Roman",serif;margin:0 0 4px;letter-spacing:.2px}
@@ -71,7 +79,7 @@ input[type=range]{width:100%;accent-color:var(--groen)}
 .snede{padding:0 8px;display:flex;align-items:center;gap:10px}
 .snede{margin:8px 0 0;flex-wrap:wrap;gap:6px}.snede span{flex:1;color:var(--zacht);font-size:12px}
 .snede input{flex:0 0 100%;margin:0}
-.snede b{font:400 16px Georgia,serif;min-width:56px;text-align:right}
+.snede b{font-weight:600;font-size:12px;font-variant-numeric:tabular-nums;color:var(--tekst);min-width:56px;text-align:right}
 .snede button{padding:2px 8px;font-size:12px;flex:none}
 .noot{color:var(--zacht);font-size:11.5px;margin:8px 8px 0}
 #info{right:16px;top:16px;width:320px;padding:16px 18px;display:none}
