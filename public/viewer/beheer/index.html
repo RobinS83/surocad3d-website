@@ -48,6 +48,8 @@ button:disabled{opacity:.5;cursor:default}
 .nieuwlink{display:none;gap:.6rem;align-items:end;flex-wrap:wrap;margin-top:.8rem;background:var(--kaart2);border-radius:8px;padding:.8rem}
 .nieuwlink>div{flex:1;min-width:160px}
 .leeg{color:var(--zacht);font-size:.9rem}
+table.rollen{width:100%;border-collapse:collapse;font-size:.85rem}table.rollen th{font-weight:500;color:var(--grijs);font-size:.75rem;text-align:center;padding:.4rem;border-bottom:1px solid var(--rand2)}
+table.rollen th:first-child{text-align:left}table.rollen td{padding:.55rem .4rem;border-bottom:1px dashed var(--rand2)}table.rollen input{width:16px;height:16px;accent-color:var(--goud)}
 .map{border:1px solid var(--rand2);border-radius:10px;padding:.9rem 1rem;margin:.9rem 0;background:rgba(255,255,255,.015)}
 .map>.map-kop{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .map>.map-kop b{font-size:1.02rem}.map>.map-kop .tel{color:var(--zacht);font-size:.8rem}.map>.map-kop .ruimte{flex:1}
@@ -113,6 +115,12 @@ button:disabled{opacity:.5;cursor:default}
       <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><h2 style="flex:1">Overzicht</h2><button class="licht klein" id="nieuwemap">+ Nieuwe map</button></div>
       <p class="uitleg">Een klantlink hoort bij een project: de klant ziet altijd de nieuwste versie die “zichtbaar voor klant” staat, en kan oudere versies kiezen en vergelijken. Trek een link in en hij werkt onmiddellijk niet meer.</p>
       <div id="lijst"><p class="leeg">Laden …</p></div>
+    </section>
+
+    <section class="kaart">
+      <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap"><div style="flex:1"><div class="kop">Rollen en rechten</div><h2>Rollen</h2></div><button class="licht klein" id="nieuwerol">+ Nieuwe rol</button></div>
+      <p class="uitleg">Elke klantlink heeft een rol. Bekijken kan altijd; per rol bepaal je wat er nog meer mag. Een aanpassing geldt meteen voor alle links met die rol.</p>
+      <div id="rollen"></div>
     </section>
 
     <section class="kaart" id="prullenbakvak" style="display:none">
@@ -185,14 +193,39 @@ function mapBlok(m) {
   if (!inhoud.children.length) inhoud.append(el('p', {class: 'leeg', style: 'font-size:.82rem;margin:.5rem 0'}, 'Lege map. Steek er een model in via “Map” bij het model, of laad op “In map”.'));
   blok.append(inhoud); return blok;
 }
+const RECHTNAAM = {versies: 'Oudere versies + vergelijken', download: 'Model downloaden', eigen: 'Eigen bestanden openen'};
+let rollen = [];
+function rolKeuze(waarde) { const sel = el('select', {style: 'width:auto;padding:.35rem .5rem;font-size:.8rem'}); rollen.forEach(r => sel.append(el('option', {value: r.id}, r.naam))); sel.value = rollen.some(r => r.id === waarde) ? waarde : (rollen.find(r => r.id === 'klant') || rollen[0] || {}).id; return sel; }
+function linkRol(l) { const sel = rolKeuze(l.rol || 'klant'); sel.title = 'Rol van deze link';
+  sel.onchange = async () => { try { await vraag('links/' + l.token, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({rol: sel.value})}); } catch (e) { alert(e.message); laadLijst(); } }; return sel; }
+function toonRollen() {
+  const R = $('#rollen'); R.innerHTML = '';
+  const tabel = el('table', {class: 'rollen'}), kop = el('tr', {}, el('th', {}, 'Rol'), ...Object.values(RECHTNAAM).map(n => el('th', {}, n)), el('th', {}, ''));
+  tabel.append(kop);
+  for (const r of rollen) {
+    const rij = el('tr', {}, el('td', {}, el('b', {}, r.naam)));
+    for (const k of Object.keys(RECHTNAAM)) { const v = el('input', {type: 'checkbox'}); v.checked = !!r.rechten[k];
+      v.onchange = async () => { try { await vraag('rollen/' + r.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({rechten: {...r.rechten, [k]: v.checked}})}); r.rechten[k] = v.checked; } catch (e) { alert(e.message); v.checked = !v.checked; } };
+      rij.append(el('td', {style: 'text-align:center'}, v)); }
+    rij.append(el('td', {style: 'text-align:right;white-space:nowrap'},
+      el('button', {class: 'licht klein', onclick: async () => { const n = prompt('Nieuwe naam voor de rol:', r.naam); if (!n || !n.trim()) return;
+        try { await vraag('rollen/' + r.id, {method: 'PATCH', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam: n.trim()})}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Hernoemen'), ' ',
+      el('button', {class: 'gevaar klein', onclick: async () => { if (!confirm('Rol “' + r.naam + '” wissen? Links met deze rol krijgen de rol “Klant”.')) return;
+        try { await vraag('rollen/' + r.id, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Wissen')));
+    tabel.append(rij);
+  }
+  R.append(tabel);
+}
 function linkFormulier(doel) {
   const klant = el('input', {type: 'text', placeholder: 'bv. Jan Peeters', maxlength: '120'});
   const dagen = el('select', {}, el('option', {value: '0'}, 'Geen vervaldatum'), el('option', {value: '30'}, '30 dagen'), el('option', {value: '90'}, '90 dagen'), el('option', {value: '365'}, '1 jaar'));
+  const rol = rolKeuze('klant');
   return el('div', {class: 'nieuwlink'},
     el('div', {}, el('label', {}, 'Voor wie is de link?'), klant),
-    el('div', {style: 'max-width:200px'}, el('label', {}, 'Geldig'), dagen),
+    el('div', {style: 'max-width:170px'}, el('label', {}, 'Rol'), rol),
+    el('div', {style: 'max-width:170px'}, el('label', {}, 'Geldig'), dagen),
     el('button', {class: 'klein', onclick: async ev => { ev.target.disabled = true;
-      try { const r = await vraag('links', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...doel, klant: klant.value, dagen: +dagen.value})});
+      try { const r = await vraag('links', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...doel, klant: klant.value, dagen: +dagen.value, rol: rol.value})});
         try { await navigator.clipboard.writeText(r.url); } catch {} await laadLijst(); }
       catch (e) { alert(e.message); ev.target.disabled = false; } }}, 'Link maken en kopiëren'));
 }
@@ -202,7 +235,7 @@ function linkLijst(lijst) {
     const url = location.origin + (l.token.length <= 12 ? '/v/' : '/viewer/?l=') + l.token, vervallen = l.vervalt && l.vervalt < Date.now();
     const info = 'gemaakt ' + datum(l.gemaakt) + ' · ' + (l.vervalt ? (vervallen ? 'vervallen op ' : 'geldig tot ') + datum(l.vervalt) : 'geen vervaldatum');
     links.append(el('div', {class: 'link' + (vervallen ? ' vervallen' : '')},
-      el('span', {class: 'klant'}, l.klant), el('span', {class: 'info'}, info),
+      el('span', {class: 'klant'}, l.klant), el('span', {class: 'info'}, info), linkRol(l),
       el('button', {class: 'licht klein', onclick: ev => kopieer(url, ev.target)}, 'Link kopiëren'),
       el('a', {class: 'knop licht klein', href: url, target: '_blank'}, 'Test'),
       el('button', {class: 'gevaar klein', onclick: async () => { if (!confirm('Link voor “' + l.klant + '” intrekken? Hij werkt daarna niet meer.')) return;
@@ -211,10 +244,12 @@ function linkLijst(lijst) {
   return links;
 }
 $('#nieuwemap').onclick = () => maakMap(null);
+$('#nieuwerol').onclick = async () => { const n = prompt('Naam van de nieuwe rol (bv. Aannemer):'); if (!n || !n.trim()) return;
+  try { await vraag('rollen', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({naam: n.trim(), rechten: {}})}); laadLijst(); } catch (e) { alert(e.message); } };
 async function laadLijst() {
   const L = $('#lijst');
   try {
-    const data = await vraag('modellen'); projecten = data.projecten; toonPrullenbak(data.prullenbak || []);
+    const data = await vraag('modellen'); projecten = data.projecten; rollen = data.rollen || []; toonRollen(); toonPrullenbak(data.prullenbak || []);
     const P = $('#project'), keuze = P.value; P.innerHTML = '<option value="">Nieuw project</option>';
     projecten.forEach(p => P.append(el('option', {value: p.id}, p.naam + ' (nu v' + p.versies[0].versie + ')'))); P.value = keuze; P.onchange();
     mappen = data.mappen || []; vulMapKeuze($('#uploadmap'), $('#uploadmap').value || '');
@@ -289,37 +324,10 @@ function projectBlok(p) {
         try { await vraag('modellen/' + v.id, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Wissen')));
   }
 
-  // nieuwe link
-  const klant = el('input', {type: 'text', placeholder: 'bv. Jan Peeters', maxlength: '120'});
-  const dagen = el('select', {}, el('option', {value: '0'}, 'Geen vervaldatum'), el('option', {value: '30'}, '30 dagen'), el('option', {value: '90'}, '90 dagen'), el('option', {value: '365'}, '1 jaar'));
-  const nl = el('div', {class: 'nieuwlink'},
-    el('div', {}, el('label', {}, 'Voor wie is de link?'), klant),
-    el('div', {style: 'max-width:200px'}, el('label', {}, 'Geldig'), dagen),
-    el('button', {class: 'klein', onclick: async ev => {
-      ev.target.disabled = true;
-      try { const r = await vraag('links', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({model: laatste.id, klant: klant.value, dagen: +dagen.value})});
-        try { await navigator.clipboard.writeText(r.url); } catch {}
-        await laadLijst(); }
-      catch (e) { alert(e.message); ev.target.disabled = false; } }}, 'Link maken en kopiëren'));
-  blok.append(nl);
-
-  // links
+  // nieuwe link + bestaande links
+  const nl = linkFormulier(laatste ? {model: laatste.id} : {}); blok.append(nl);
   blok.append(el('div', {class: 'sub'}, 'Klantlinks'));
-  const links = el('div', {class: 'links'});
-  for (const l of p.links || []) {
-    const url = location.origin + (l.token.length <= 12 ? '/v/' : '/viewer/?l=') + l.token;
-    const vervallen = l.vervalt && l.vervalt < Date.now();
-    const info = 'gemaakt ' + datum(l.gemaakt) + ' · ' + (l.vervalt ? (vervallen ? 'vervallen op ' : 'geldig tot ') + datum(l.vervalt) : 'geen vervaldatum');
-    links.append(el('div', {class: 'link' + (vervallen ? ' vervallen' : '')},
-      el('span', {class: 'klant'}, l.klant), el('span', {class: 'info'}, info),
-      el('button', {class: 'licht klein', onclick: ev => kopieer(url, ev.target)}, 'Link kopiëren'),
-      el('a', {class: 'knop licht klein', href: url, target: '_blank'}, 'Test'),
-      el('button', {class: 'gevaar klein', onclick: async () => {
-        if (!confirm('Link voor “' + l.klant + '” intrekken? Hij werkt daarna niet meer.')) return;
-        try { await vraag('links/' + l.token, {method: 'DELETE'}); laadLijst(); } catch (e) { alert(e.message); } }}, 'Intrekken')));
-  }
-  if (!(p.links || []).length) links.append(el('p', {class: 'leeg', style: 'font-size:.82rem'}, 'Nog geen klantlinks voor dit project.'));
-  blok.append(links);
+  if ((p.links || []).length) blok.append(linkLijst(p.links)); else blok.append(el('p', {class: 'leeg', style: 'font-size:.82rem'}, 'Nog geen klantlinks voor dit project.'));
   return blok;
 }
 

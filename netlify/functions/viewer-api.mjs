@@ -21,7 +21,10 @@
 //   POST /api/viewer/modellen/:id/terugzetten  versie uit de prullenbak halen
 //   PATCH /api/viewer/projecten/:id {naam?, map?}  project hernoemen en/of in een map steken (alle versies)
 //   POST /api/viewer/mappen {naam, ouder}  ·  PATCH /api/viewer/mappen/:id {naam?, ouder?}  ·  DELETE /api/viewer/mappen/:id
-//   POST /api/viewer/links {map, klant, dagen}  link voor een hele map (klant ziet alle modellen erin, ook in submappen)
+//   POST /api/viewer/links {map, klant, dagen, rol}  link voor een hele map (klant ziet alle modellen erin, ook in submappen)
+//   PATCH /api/viewer/links/:token {rol}       andere rol voor een link
+//   POST /api/viewer/rollen {naam, rechten}  ·  PATCH /api/viewer/rollen/:id  ·  DELETE /api/viewer/rollen/:id
+// Rechten per rol: versies (oudere versies zien + vergelijken), download (bestand downloaden), eigen (eigen bestanden openen).
 //   GET  /api/viewer/model/:id                 versie + alle versies van het project (om zelf te bekijken)
 //   POST /api/viewer/links {model, klant, dagen}   nieuwe link voor het project van dat model
 //   DELETE /api/viewer/links/:token            link intrekken
@@ -62,6 +65,26 @@ async function definitiefWissen(model) {
     await Promise.all(links.map((l) => s.delete("links/" + l.token)));
   }
 }
+// ---------- rollen ----------
+const STANDAARD_ROLLEN = [
+  { id: "kijker", naam: "Kijker", rechten: { versies: false, download: false, eigen: false } },
+  { id: "klant", naam: "Klant", rechten: { versies: true, download: false, eigen: false } },
+  { id: "partner", naam: "Partner", rechten: { versies: true, download: true, eigen: true } },
+];
+const RECHTEN = ["versies", "download", "eigen"];
+async function alleRollen() {
+  const s = opslag();
+  const { blobs } = await s.list({ prefix: "rollen/" });
+  if (!blobs.length) { await Promise.all(STANDAARD_ROLLEN.map((r) => s.setJSON(`rollen/${r.id}.json`, r))); return STANDAARD_ROLLEN.map((r) => ({ ...r })); }
+  return (await Promise.all(blobs.map((b) => s.get(b.key, { type: "json" })))).filter(Boolean);
+}
+// Rechten van een link: zijn rol, of 'Klant' als de rol niet (meer) bestaat.
+async function rechtenVan(link) {
+  const rollen = await alleRollen();
+  const rol = rollen.find((r) => r.id === link.rol) || rollen.find((r) => r.id === "klant") || rollen[0] || STANDAARD_ROLLEN[1];
+  return { rol: rol.naam, ...STANDAARD_ROLLEN[0].rechten, ...rol.rechten };
+}
+const schoneRechten = (r = {}) => Object.fromEntries(RECHTEN.map((k) => [k, !!r[k]]));
 async function alleMappen() {
   const s = opslag();
   const { blobs } = await s.list({ prefix: "mappen/" });
@@ -106,22 +129,23 @@ export default async (req) => {
   if (pad[0] === "link" && pad[1] && m === "GET") {
     const link = await leesLink(pad[1]);
     if (!link) return fout(404, "Deze link is niet (meer) geldig.");
+    const rechten = await rechtenVan(link), beperk = (vs) => (rechten.versies ? vs : vs.slice(0, 1));
     if (link.map) {
       const mappen = await alleMappen(), wortel = mappen.find((x) => x.id === link.map);
       if (!wortel) return fout(404, "Deze link is niet (meer) geldig.");
       const per = new Map();
       for (const v of (await alleModellen()).filter(zichtbaar)) { const p = projectVan(v); if (!per.has(p)) per.set(p, []); per.get(p).push(v); }
-      const projecten = [...per].map(([id, vs]) => { vs.sort((a, b) => (b.versie || 1) - (a.versie || 1)); return { id, naam: vs[0].naam, map: vs[0].map || null, versies: vs.map(versieInfo) }; });
+      const projecten = [...per].map(([id, vs]) => { vs.sort((a, b) => (b.versie || 1) - (a.versie || 1)); return { id, naam: vs[0].naam, map: vs[0].map || null, versies: beperk(vs).map(versieInfo) }; });
       const opNaam = (a, b) => a.naam.localeCompare(b.naam, "nl");
       const boom = (mapId, diepte = 0) => ({
         mappen: diepte > 20 ? [] : mappen.filter((x) => x.ouder === mapId).sort(opNaam).map((x) => ({ id: x.id, naam: x.naam, ...boom(x.id, diepte + 1) })),
         projecten: projecten.filter((x) => x.map === mapId).sort(opNaam),
       });
-      return json({ type: "map", naam: wortel.naam, ...boom(wortel.id) });
+      return json({ type: "map", naam: wortel.naam, rechten, ...boom(wortel.id) });
     }
     const versies = (await versiesVan(link.project || link.model)).filter(zichtbaar);
     if (!versies.length) return fout(404, "Deze link is niet (meer) geldig.");
-    return json({ ...versieInfo(versies[0]), versies: versies.map(versieInfo) });
+    return json({ ...versieInfo(versies[0]), rechten, versies: beperk(versies).map(versieInfo) });
   }
 
   // ---------- versie downloaden (klant met link of beheerder) ----------
@@ -130,7 +154,8 @@ export default async (req) => {
     if (!model || !model.klaar || (model.verwijderd && !beheer)) return fout(404, "Model niet gevonden.");
     if (!beheer) {
       const link = await leesLink(url.searchParams.get("l"));
-      const ok = link && zichtbaar(model) && (link.map ? !!model.map && binnen(model.map, link.map, await alleMappen()) : (link.project || link.model) === projectVan(model));
+      let ok = link && zichtbaar(model) && (link.map ? !!model.map && binnen(model.map, link.map, await alleMappen()) : (link.project || link.model) === projectVan(model));
+      if (ok && !(await rechtenVan(link)).versies) ok = (await versiesVan(projectVan(model))).filter(zichtbaar)[0]?.id === model.id; // enkel de nieuwste
       if (!ok) return fout(403, "Geen toegang.");
     }
     if (pad.length === 2) {
@@ -169,7 +194,7 @@ export default async (req) => {
           links: links.filter((l) => l.project === id).sort((a, b) => b.gemaakt - a.gemaakt) };
       }).sort((a, b) => b.laatst - a.laatst);
       const mappen = (await alleMappen()).map((x) => ({ ...x, links: links.filter((l) => l.map === x.id).sort((a, b) => b.gemaakt - a.gemaakt) }));
-      return json({ deelGrootte: DEEL_GROOTTE, projecten, prullenbak, mappen });
+      return json({ deelGrootte: DEEL_GROOTTE, projecten, prullenbak, mappen, rollen: await alleRollen() });
     }
     if (pad.length === 1 && m === "POST") {
       let b = {};
@@ -277,6 +302,32 @@ export default async (req) => {
     }
   }
 
+  if (pad[0] === "rollen") {
+    let b = {};
+    if (m !== "DELETE") { try { b = await req.json(); } catch {} }
+    const rollen = await alleRollen();
+    if (pad.length === 1 && m === "POST") {
+      const naam = String(b.naam || "").trim().slice(0, 60);
+      if (!naam) return fout(400, "Geef de rol een naam.");
+      const rol = { id: willekeurig(6), naam, rechten: schoneRechten(b.rechten) };
+      await s.setJSON(`rollen/${rol.id}.json`, rol);
+      return json(rol, 201);
+    }
+    const rol = rollen.find((r) => r.id === pad[1]);
+    if (!rol) return fout(404, "Rol niet gevonden.");
+    if (pad.length === 2 && m === "PATCH") {
+      const naam = b.naam !== undefined ? String(b.naam || "").trim().slice(0, 60) : rol.naam;
+      if (!naam) return fout(400, "Geef een naam.");
+      await s.setJSON(`rollen/${rol.id}.json`, { ...rol, naam, rechten: b.rechten ? schoneRechten(b.rechten) : rol.rechten });
+      return json({ ok: true });
+    }
+    if (pad.length === 2 && m === "DELETE") {
+      if (rollen.length <= 1) return fout(400, "Er moet minstens één rol overblijven.");
+      await s.delete(`rollen/${rol.id}.json`); // links met deze rol vallen terug op 'Klant'
+      return json({ ok: true });
+    }
+  }
+
   if (pad[0] === "links") {
     if (pad.length === 1 && m === "POST") {
       let b = {};
@@ -291,8 +342,10 @@ export default async (req) => {
         if (!model || !model.klaar) return fout(400, "Kies een opgeladen model.");
         doel = { project: projectVan(model) };
       }
+      const rollen = await alleRollen();
       const link = {
         ...doel,
+        rol: rollen.some((r) => r.id === b.rol) ? b.rol : "klant",
         klant: String(b.klant || "").trim().slice(0, 120) || "Zonder naam",
         gemaakt: Date.now(),
         vervalt: dagen > 0 ? Date.now() + dagen * 86_400_000 : null,
@@ -300,6 +353,16 @@ export default async (req) => {
       const token = willekeurig(8).slice(0, 10); // korte link: 10 tekens, 60 bits willekeur
       await s.setJSON("links/" + token, link);
       return json({ token, ...link, url: new URL("/v/" + token, req.url).href }, 201);
+    }
+    if (pad.length === 2 && m === "PATCH") {
+      if (!/^[A-Za-z0-9_-]{10,64}$/.test(pad[1])) return fout(400, "Ongeldige link.");
+      let b = {};
+      try { b = await req.json(); } catch {}
+      const link = await s.get("links/" + pad[1], { type: "json" });
+      if (!link) return fout(404, "Link niet gevonden.");
+      if (!(await alleRollen()).some((r) => r.id === b.rol)) return fout(400, "Die rol bestaat niet.");
+      await s.setJSON("links/" + pad[1], { ...link, rol: b.rol });
+      return json({ ok: true });
     }
     if (pad.length === 2 && m === "DELETE") {
       if (!/^[A-Za-z0-9_-]{10,64}$/.test(pad[1])) return fout(400, "Ongeldige link.");

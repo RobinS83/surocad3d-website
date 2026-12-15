@@ -120,6 +120,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 @keyframes loop{0%{margin-left:-30%}100%{margin-left:100%}}
 #paneelknop{display:none}
 .snel{cursor:pointer;text-decoration:underline}
+body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.geen-eigen #vglstart,body.geen-eigen #vglnoot,body.geen-eigen #opennoot{display:none!important}
 #boom .bt{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;user-select:none}
 #boom .bt:hover{background:var(--veld)}#boom .bt.actief{background:rgba(0,167,126,.18);font-weight:600}
 #boom .bt .pijl{width:10px;color:var(--zacht);font-size:10px}#boom .bt .v{margin-left:auto;color:var(--zacht);font-size:11px}
@@ -169,12 +170,13 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
   <div id="rol">
     <div class="label"><i style="background:var(--cyaan)"></i>Model</div>
     <div id="boom" style="display:none;padding:0 4px 10px"></div>
+    <div id="downloaddeel" style="display:none;padding:0 4px 8px"><button class="pil" id="downloadknop">Model downloaden</button></div>
     <div id="versiedeel" style="display:none;padding:0 4px 8px"><select id="versiekeuze" title="Kies een versie van dit model" style="width:100%;padding:6px 10px"></select></div>
     <div style="padding:0 4px 8px"><select id="modelkeuze" title="Wissel tussen de geopende modellen" style="width:100%;padding:6px 10px"></select></div>
     <div class="pillen" style="align-items:center"><button class="pil" id="open">Model openen …</button>
       <select id="eenheid" title="Eenheid van het bestand"><option value="m">meter</option><option value="cm">cm</option><option value="mm">mm</option><option value="voet">voet</option><option value="duim">duim</option></select>
       <label class="vink"><input type="checkbox" id="zop"> Z-as omhoog</label></div>
-    <div class="noot">Open een ifc-, glb-, gltf-, fbx- of obj-bestand, of sleep het in het venster. Een IFC uit Revit brengt materiaalkleuren en gegevens mee; een fbx niet. Klopt de grootte of de stand niet, pas dan eenheid of Z-as aan.</div>
+    <div class="noot" id="opennoot">Open een ifc-, glb-, gltf-, fbx- of obj-bestand, of sleep het in het venster. Een IFC uit Revit brengt materiaalkleuren en gegevens mee; een fbx niet. Klopt de grootte of de stand niet, pas dan eenheid of Z-as aan.</div>
     <div class="label"><i></i>Zoeken</div>
     <div style="padding:0 4px"><input id="zoek" type="search" placeholder="Naam, type of nummer …" autocomplete="off"></div>
     <div class="noot" id="zoekres"></div>
@@ -427,7 +429,7 @@ $('#laadsluit').onclick = verbergLaad;
 $('#bestand').onchange = ev => { if (ev.target.files[0]) laadBestand(ev.target.files[0]); ev.target.value = ''; };
 addEventListener('dragover', ev => { ev.preventDefault(); document.body.classList.add('sleep'); });
 addEventListener('dragleave', () => document.body.classList.remove('sleep'));
-addEventListener('drop', ev => { ev.preventDefault(); document.body.classList.remove('sleep'); if (ev.dataTransfer.files[0]) laadBestand(ev.dataTransfer.files[0]); });
+addEventListener('drop', ev => { ev.preventDefault(); document.body.classList.remove('sleep'); if (document.body.classList.contains('geen-eigen')) return; if (ev.dataTransfer.files[0]) laadBestand(ev.dataTransfer.files[0]); });
 $('#eenheid').onchange = $('#zop').onchange = () => { pasMaat(); afwerken(); };
 kop();
 if (D.glb) loader.parse(b64buf(D.glb), '', gltf => { D.glb = null; opbouw(gltf.scene); }, e => fout('Het model kon niet gelezen worden: ' + (e.message || e)));
@@ -564,6 +566,8 @@ async function vergelijk(file) {
   } catch (e) { console.error(e); toonLaad('Vergelijken mislukt: ' + (e.message || e), true); }
 }
 $('#vglstart').onclick = () => $('#vglbestand').click();
+$('#downloadknop').onclick = () => { if (!online || !online.bestand || !rechten.download) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(online.bestand); a.download = online.bestand.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 $('#vglgo').onclick = async () => { const v = online && online.versies.find(x => x.id === $('#vglversie').value); if (!v) return;
   try { await vergelijk(await haalVersie(v, 'Versie v' + v.versie + ' wordt opgehaald om te vergelijken')); } catch (e) { toonLaad('Vergelijken mislukt: ' + (e.message || e), true); } };
 $('#vglstop').onclick = stopVergelijk;
@@ -969,6 +973,12 @@ window.__niel = {scene, elementen, meshes, kies, kijk, totaal, shopBox, camera, 
 
 // ---------- SuRoCAD-website: model openen via persoonlijke link (?l=...) of als beheerder (?model=...) ----------
 const API = '/api/viewer/';
+// Rechten van de rol van de klantlink (beheerder: alles).
+let rechten = {versies: true, download: true, eigen: true};
+function pasRechtenToe(r) {
+  rechten = r ? {versies: !!r.versies, download: !!r.download, eigen: !!r.eigen} : {versies: true, download: true, eigen: true};
+  document.body.classList.toggle('geen-eigen', !rechten.eigen);
+}
 // Versies van het project op de server (bij een klantlink of ?model=...).
 let online = null;
 const MBt = n => (n / 1048576).toFixed(1).replace('.', ',');
@@ -990,7 +1000,9 @@ const versieLabel = v => 'v' + v.versie + ' · ' + new Date(v.gemaakt).toLocaleD
 async function openVersie(id) {
   const v = online.versies.find(x => x.id === id); if (!v) return;
   online.huidig = id;
-  await laadBestand(await haalVersie(v, '“' + v.naam + '” ' + (online.versies.length > 1 ? 'v' + v.versie + ' ' : '') + 'wordt gedownload'));
+  const bestand = await haalVersie(v, '“' + v.naam + '” ' + (online.versies.length > 1 ? 'v' + v.versie + ' ' : '') + 'wordt gedownload');
+  online.bestand = new File([bestand], v.bestand, {type: 'application/octet-stream'});
+  await laadBestand(bestand);
   D.site = v.naam; kop(); // de naam uit beheer, niet de technische naam uit het bestand
   toonVersies();
 }
@@ -1014,6 +1026,8 @@ function tekenBoom() {
 }
 function toonVersies() {
   if (online && online.boom) $('#modelkeuze').style.display = 'none';
+  $('#downloaddeel').style.display = online && online.bestand && rechten.download ? '' : 'none';
+  if (online && !rechten.eigen && (!rechten.versies || online.versies.length < 2)) $('#vgldeel').style.display = 'none'; // niets te vergelijken
   if (!online || online.versies.length < 2) { $('#versiedeel').style.display = 'none'; $('#vglonline').style.display = 'none'; return; }
   const K = $('#versiekeuze'); K.innerHTML = '';
   online.versies.forEach((v, i) => { const o = document.createElement('option'); o.value = v.id; o.textContent = versieLabel(v) + (i === 0 ? ' (nieuwste)' : ''); K.append(o); });
@@ -1039,13 +1053,14 @@ setTimeout(async () => {
     const r = await fetch(link ? API + 'link/' + encodeURIComponent(link) : API + 'model/' + encodeURIComponent(modelId), {credentials: 'same-origin'});
     if (!r.ok) throw new Error(r.status === 404 || r.status === 403 ? 'deze link is niet (meer) geldig. Neem contact op met SuRoCAD 3D.' : 'de server antwoordt niet (' + r.status + ')');
     const m = await r.json();
+    pasRechtenToe(link ? m.rechten : null);
     if (m.type === 'map') {
-      online = {sleutel, boom: m, versies: []}; tekenBoom();
+      online = {sleutel, boom: m, versies: [], rechten: rechten}; tekenBoom();
       const eerste = (function zoek(n) { if (n.projecten.length) return n.projecten[0]; for (const k of n.mappen) { const x = zoek(k); if (x) return x; } return null; })(m);
       if (!eerste) throw new Error('deze map bevat (nog) geen modellen');
       await openProject(eerste); return;
     }
-    online = {sleutel, versies: m.versies && m.versies.length ? m.versies : [m]};
+    online = {sleutel, versies: m.versies && m.versies.length ? m.versies : [m], rechten};
     await openVersie(m.id);
   } catch (e) { console.error(e); toonLaad('Het model kon niet geladen worden: ' + (e.message || e), true); }
 }, 0);
