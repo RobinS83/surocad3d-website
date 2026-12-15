@@ -133,7 +133,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 #staat .staatvak{position:static;width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;padding:14px 16px}
 #staat .staatkop select{padding:5px 10px}#staat .staatkop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}#staat .staatrol{overflow:auto;flex:1;min-height:120px}
 #staattabel{border-collapse:collapse;width:100%;font-size:12.5px}#staattabel th{position:sticky;top:0;background:var(--veld);text-align:left;padding:7px 8px;cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--rand2)}
-#staattabel td{padding:5px 8px;border-bottom:1px solid var(--rand)}#staattabel td.nr{text-align:right;font-variant-numeric:tabular-nums}#staattabel tr.totaal td{font-weight:700;border-top:2px solid var(--rand2)}
+#staattabel td{padding:5px 8px;border-bottom:1px solid var(--rand)}#staattabel th.nr{text-align:right}#staat .pil.klein{padding:3px 10px;font-size:12px}#staattabel td.nr{text-align:right;font-variant-numeric:tabular-nums}#staattabel tr.totaal td{font-weight:700;border-top:2px solid var(--rand2)}
 #planopzet{position:fixed;left:50%;transform:translateX(-50%);top:14px;z-index:35;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;max-width:calc(100vw - 40px);font-size:13px}
 #planopzet select{padding:5px 10px}.noot2{color:var(--zacht);font-size:12px}
 #plan .bezig{margin:auto;width:min(420px,80%);color:#fff;text-align:center}#plan .bezig p{margin:10px 0 0;font-size:14px}
@@ -267,8 +267,9 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
   <select id="staatcat" title="Categorie"></select><select id="staatniv" title="Niveau"></select><span style="flex:1"></span>
   <button class="pil" data-soort="type">Per type</button><button class="pil" data-soort="element">Per element</button>
   <button class="pil" id="staatcsv">Download voor Excel</button><button class="pil" id="staatsluit">Sluiten</button></div>
+  <div id="staatsnel" class="staatkop" style="gap:6px;margin-top:-2px"></div>
   <div class="staatrol"><table id="staattabel"></table></div>
-  <div class="noot2" style="padding:6px 4px 0">Kies een categorie en niveau, bv. Doors op 00 Gelijkvloers. Afmetingen = omhullende doos van het element. Ctrl/Cmd/Shift + klik in het model om zelf elementen te kiezen.</div></div></div>
+  <div class="noot2" style="padding:6px 4px 0">Hoeveelheden berekend uit de 3D-vorm: muren in m² (één zijde, openingen afgetrokken) en lopende meter, vloeren/daken/plafonds in m² bovenvlak, leidingen/kanalen/balken in m, de rest in stuks. Ctrl/Cmd/Shift + klik in het model om zelf elementen te kiezen.</div></div></div>
 <div id="planopzet" class="kaart" style="display:none">
   <b>Grondplan</b>
   <select id="opzetniveau" title="Niveau"></select>
@@ -1285,42 +1286,103 @@ function vulStaatFilters() {
 }
 ['staatbron', 'staatcat', 'staatniv'].forEach(id => $('#' + id).onchange = () => {
   staatFilter.bron = $('#staatbron').value; staatFilter.cat = $('#staatcat').value; staatFilter.niv = $('#staatniv').value;
-  vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); });
+  vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); });
 const cmS = v => Math.round(v * 100);
+// ---------- hoeveelheden uit de 3D-vorm ----------
+// soort: 'wand' (m² één zijde, m, m³), 'vlak' (m² bovenvlak, m³), 'lijn' (m, m³), 'stuk' (stuks, m³)
+function soortVan(e) {
+  const regels = t => /column|kolom|pillar|pier|footing|fundering|door|deur|window|raam|furniture|meubel|casework|fixture|equipment|toestel|lighting|armatuur|plant|boom/.test(t) ? 'stuk'
+    : /curtainwallpanel|curtain panel|gevelpaneel/.test(t) ? 'vlak'
+    : /wall|wand|muur/.test(t) ? 'wand'
+    : /floor|vloer|roof|dak|ceiling|plafond|slab|covering|plate|topography|toposolid|terrein/.test(t) ? 'vlak'
+    : /pipe|duct|cable ?tray|cabletray|conduit|beam|framing|railing|leiding|kanaal|kabelgoot|balk|member|segment|gutter|goot/.test(t) ? 'lijn' : null;
+  // eerst de categorie zelf (Walls, Doors, ...), pas daarna de discipline (bv. 'Dak en structuur' bevat ook kolommen)
+  return regels(catVanE(e).toLowerCase()) || regels((D.groepen[e.g] ? D.groepen[e.g][0] : '').toLowerCase()) || 'stuk';
+}
+function hoeveelheid(e) {
+  if (e.hv) return e.hv;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ab = new THREE.Vector3(), ac = new THREE.Vector3(), n = new THREE.Vector3();
+  let vol = 0, boven = 0, sx = 0, sz = 0, sxx = 0, szz = 0, sxz = 0, cnt = 0; const pts = [];
+  for (const m of e.meshes) {
+    const g = m.geometry; if (!g || !g.attributes.position) continue; m.updateWorldMatrix(true, false);
+    const mw = m.matrixWorld, pos = g.attributes.position, idx = g.index, tel = idx ? idx.count : pos.count;
+    for (let i = 0; i < tel; i += 3) {
+      a.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mw); b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mw); c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mw);
+      vol += a.dot(n.crossVectors(b, c)) / 6; // getekend tetraëdervolume
+      ab.subVectors(b, a); ac.subVectors(c, a); n.crossVectors(ab, ac); const opp = n.length() / 2;
+      if (opp > 0 && n.y / (2 * opp) > .3) boven += opp; // naar boven gerichte vlakken
+    }
+    const stap = Math.max(1, Math.floor(pos.count / 3000));
+    for (let i = 0; i < pos.count; i += stap) { a.fromBufferAttribute(pos, i).applyMatrix4(mw); sx += a.x; sz += a.z; sxx += a.x * a.x; szz += a.z * a.z; sxz += a.x * a.z; cnt++; pts.push(a.x, a.z); }
+  }
+  vol = Math.abs(vol);
+  // georiënteerde horizontale afmetingen (hoofdas via covariantie), ook voor schuine muren
+  let lang = 0, kort = 0;
+  if (cnt) { const mx = sx / cnt, mz = sz / cnt, cxx = sxx / cnt - mx * mx, czz = szz / cnt - mz * mz, cxz = sxz / cnt - mx * mz, hoek = .5 * Math.atan2(2 * cxz, cxx - czz), co = Math.cos(hoek), si = Math.sin(hoek);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (let i = 0; i < pts.length; i += 2) { const u = pts[i] * co + pts[i + 1] * si, v = -pts[i] * si + pts[i + 1] * co; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }
+    lang = Math.max(u1 - u0, v1 - v0); kort = Math.min(u1 - u0, v1 - v0); }
+  const hoog = e.box.max.y - e.box.min.y, soort = soortVan(e), hv = {soort, stuks: 1, vol};
+  if (soort === 'wand') { const opp = kort > .01 && vol > 1e-4 ? vol / kort : lang * hoog; hv.opp = opp; hv.len = hoog > .01 ? opp / hoog : lang; }
+  else if (soort === 'vlak') hv.opp = boven || lang * kort;
+  else if (soort === 'lijn') hv.len = Math.max(lang, hoog);
+  return e.hv = hv;
+}
+const EENHEID_S = {wand: 'm²', vlak: 'm²', lijn: 'm', stuk: 'stuks'};
+const getal = (v, d = 2) => v === '' || v === undefined || v === null ? '' : Number(v).toLocaleString('nl-BE', {minimumFractionDigits: d, maximumFractionDigits: d});
 function staatRijen(lijst, soort) {
   const info = (e, k) => { const r = (e.info || []).find(x => x[0] === k); return r && r[1] ? String(r[1]) : ''; };
-  const cat = e => e.cat || (D.groepen[e.g] ? D.groepen[e.g][0] : '');
-  if (soort === 'element') return {kop: ['Categorie', 'Type / naam', 'ID', 'Mark', 'Niveau', 'Fase', 'Aannemer', 'Breedte (cm)', 'Diepte (cm)', 'Hoogte (cm)'],
-    rijen: lijst.map(e => { const s = e.box.getSize(new THREE.Vector3()); return [cat(e), e.kaal.replace(/_/g, ' '), e.id || '', info(e, 'Mark'), e.niv || '', FASE[e.f] || '',
-      e.a >= 0 && D.aannemers[e.a] ? D.aannemers[e.a][0] : '', cmS(s.x), cmS(s.z), cmS(s.y)]; })};
+  const hvs = lijst.map(hoeveelheid), heeft = k => hvs.some(h => h[k] !== undefined);
+  const kolLen = heeft('len'), kolOpp = heeft('opp');
+  if (soort === 'element') {
+    const kop = ['Categorie', 'Type / naam', 'ID', 'Mark', 'Niveau', 'Fase', ...(kolLen ? ['Lengte (m)'] : []), ...(kolOpp ? ['Oppervlakte (m²)'] : []), 'Volume (m³)', 'B × D × H (cm)'];
+    const getalKol = new Set(kop.map((k, i) => /\((m|m²|m³)\)/.test(k) ? i : -1).filter(i => i >= 0));
+    return {kop, getalKol, rijen: lijst.map((e, i) => { const h = hvs[i], s = e.box.getSize(new THREE.Vector3());
+      return [catVanE(e), e.kaal.replace(/_/g, ' '), e.id || '', info(e, 'Mark'), e.niv || '', FASE[e.f] || '', ...(kolLen ? [h.len ?? ''] : []), ...(kolOpp ? [h.opp ?? ''] : []), h.vol, cmS(s.x) + ' × ' + cmS(s.z) + ' × ' + cmS(s.y)]; })};
+  }
   const per = new Map();
-  for (const e of lijst) { const k = cat(e) + '\u0000' + e.kaal; if (!per.has(k)) per.set(k, {cat: cat(e), type: e.kaal.replace(/_/g, ' '), n: 0, niv: new Set(), fase: new Set()}); const g = per.get(k); g.n++; if (e.niv) g.niv.add(e.niv); if (FASE[e.f]) g.fase.add(FASE[e.f]); }
-  return {kop: ['Categorie', 'Type / naam', 'Aantal', 'Niveaus', 'Fases'], rijen: [...per.values()].map(g => [g.cat, g.type, g.n, [...g.niv].sort().join(', '), [...g.fase].join(', ')])};
+  lijst.forEach((e, i) => { const h = hvs[i], k = catVanE(e) + '\u0000' + e.kaal;
+    if (!per.has(k)) per.set(k, {cat: catVanE(e), type: e.kaal.replace(/_/g, ' '), n: 0, len: 0, opp: 0, vol: 0, heeftLen: false, heeftOpp: false, niv: new Set()});
+    const g = per.get(k); g.n++; g.vol += h.vol; if (h.len !== undefined) { g.len += h.len; g.heeftLen = true; } if (h.opp !== undefined) { g.opp += h.opp; g.heeftOpp = true; } if (e.niv) g.niv.add(e.niv); });
+  const kop = ['Categorie', 'Type / naam', 'Stuks', ...(kolLen ? ['Lengte (m)'] : []), ...(kolOpp ? ['Oppervlakte (m²)'] : []), 'Volume (m³)', 'Niveaus'];
+  const getalKol = new Set(kop.map((k, i) => /Stuks|\((m|m²|m³)\)/.test(k) ? i : -1).filter(i => i >= 0));
+  return {kop, getalKol, rijen: [...per.values()].map(g => [g.cat, g.type, g.n, ...(kolLen ? [g.heeftLen ? g.len : ''] : []), ...(kolOpp ? [g.heeftOpp ? g.opp : ''] : []), g.vol, [...g.niv].sort().join(', ')])};
 }
 function toonStaat(bron) {
   if (!elementen.length) return;
+  if (explF) { zetExplode(0); $('#explode').value = 0; } // hoeveelheden op de echte plaats berekenen
   staatFilter.bron = bron === 'selectie' && selectie.size ? 'selectie' : 'model'; if (staatFilter.bron === 'selectie') { staatFilter.cat = ''; staatFilter.niv = ''; }
-  vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); $('#staat').style.display = 'flex';
+  vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); $('#staat').style.display = 'flex';
 }
 function tekenStaat() {
-  const {kop, rijen} = staatRijen(staatData.lijst, staatSoort);
-  if (staatSorteer) { const {k, op} = staatSorteer; rijen.sort((a, b) => (typeof a[k] === 'number' ? a[k] - b[k] : String(a[k]).localeCompare(String(b[k]), 'nl', {numeric: true})) * op); }
-  else rijen.sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'nl') || String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
-  staatData.kop = kop; staatData.rijen = rijen;
-  $('#staattitel').textContent = 'Staat · ' + staatData.lijst.length + ' elementen' + (staatSoort === 'type' ? ' · ' + rijen.length + ' types' : '');
   const T = $('#staattabel'); T.innerHTML = '';
-  const tr = document.createElement('tr'); kop.forEach((k, i) => { const th = document.createElement('th'); th.textContent = k + (staatSorteer && staatSorteer.k === i ? (staatSorteer.op > 0 ? ' ▲' : ' ▼') : '');
+  if (!staatData.lijst.length) { $('#staattitel').textContent = 'Staat · geen elementen'; T.innerHTML = '<tr><td>Geen elementen voor deze keuze.</td></tr>'; return; }
+  const {kop, rijen, getalKol} = staatRijen(staatData.lijst, staatSoort);
+  if (staatSorteer) { const {k, op} = staatSorteer; rijen.sort((a, b) => (typeof a[k] === 'number' || typeof b[k] === 'number' ? (+a[k] || 0) - (+b[k] || 0) : String(a[k]).localeCompare(String(b[k]), 'nl', {numeric: true})) * op); }
+  else rijen.sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'nl') || String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
+  staatData.kop = kop; staatData.rijen = rijen; staatData.getalKol = getalKol;
+  $('#staattitel').textContent = 'Staat · ' + staatData.lijst.length + ' elementen' + (staatSoort === 'type' ? ' · ' + rijen.length + ' types' : '');
+  const tr = document.createElement('tr'); kop.forEach((k, i) => { const th = document.createElement('th'); th.textContent = k + (staatSorteer && staatSorteer.k === i ? (staatSorteer.op > 0 ? ' ▲' : ' ▼') : ''); if (getalKol.has(i)) th.className = 'nr';
     th.onclick = () => { staatSorteer = {k: i, op: staatSorteer && staatSorteer.k === i ? -staatSorteer.op : 1}; tekenStaat(); }; tr.append(th); }); T.append(tr);
-  for (const r of rijen.slice(0, 5000)) { const rij = document.createElement('tr'); r.forEach(v => { const td = document.createElement('td'); td.textContent = v; if (typeof v === 'number') td.className = 'nr'; rij.append(td); }); T.append(rij); }
-  if (staatSoort === 'type') { const t = document.createElement('tr'); t.className = 'totaal'; t.innerHTML = '<td></td><td>Totaal</td><td class="nr"></td><td></td><td></td>'; t.children[2].textContent = rijen.reduce((s, r) => s + r[2], 0); T.append(t); }
+  const toon = (v, i) => getalKol.has(i) && typeof v === 'number' ? (kop[i] === 'Stuks' ? String(v) : getal(v)) : String(v);
+  for (const r of rijen.slice(0, 5000)) { const rij = document.createElement('tr'); r.forEach((v, i) => { const td = document.createElement('td'); td.textContent = toon(v, i); if (getalKol.has(i)) td.className = 'nr'; rij.append(td); }); T.append(rij); }
+  const tot = document.createElement('tr'); tot.className = 'totaal';
+  kop.forEach((k, i) => { const td = document.createElement('td'); if (i === 1) td.textContent = 'Totaal'; else if (getalKol.has(i)) { td.className = 'nr'; const s = rijen.reduce((x, r) => x + (+r[i] || 0), 0); td.textContent = k === 'Stuks' ? String(s) : getal(s); } tot.append(td); });
+  T.append(tot);
   document.querySelectorAll('#staat [data-soort]').forEach(b => b.classList.toggle('aan', b.dataset.soort === staatSoort));
   $('#staatcsv').style.display = rechten.download ? '' : 'none';
+}
+function tekenSnel() { // snelkeuzes: categorieën in het model met hun eenheid
+  const tel = new Map(); for (const e of elementen) { const c = catVanE(e); if (!tel.has(c)) tel.set(c, {n: 0, e}); tel.get(c).n++; }
+  const S = $('#staatsnel'); S.innerHTML = '<span class="noot2">Snel:</span>';
+  [...tel].sort((a, b) => b[1].n - a[1].n).slice(0, 12).forEach(([c, {e}]) => { const b = document.createElement('button'); b.className = 'pil klein' + (staatFilter.cat === c ? ' aan' : '');
+    b.textContent = c + ' · ' + EENHEID_S[soortVan(e)]; b.onclick = () => { staatFilter.bron = 'model'; staatFilter.cat = staatFilter.cat === c ? '' : c; vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); }; S.append(b); });
 }
 document.querySelectorAll('#staat [data-soort]').forEach(b => b.onclick = () => { staatSoort = b.dataset.soort; staatSorteer = null; tekenStaat(); });
 $('#staatsluit').onclick = () => { $('#staat').style.display = 'none'; };
 $('#staatcsv').onclick = () => { if (!rechten.download || !staatData) return;
   const cel = v => { const t = String(v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  const csv = '\ufeff' + [staatData.kop, ...staatData.rijen].map(r => r.map(cel).join(';')).join('\r\n'); // ; en BOM: opent juist in Excel (BE/NL)
+  const g = staatData.getalKol || new Set(), naarCel = (v, i) => g.has(i) && typeof v === 'number' ? (staatData.kop[i] === 'Stuks' ? String(v) : v.toFixed(3).replace('.', ',')) : v;
+  const csv = '\ufeff' + [staatData.kop, ...staatData.rijen.map(r => r.map(naarCel))].map(r => r.map(cel).join(';')).join('\r\n'); // ; komma en BOM: opent juist in Excel (BE/NL)
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
   a.download = (D.site + ' - staat' + (staatFilter.cat ? ' ' + staatFilter.cat : '') + (staatFilter.niv ? ' ' + staatFilter.niv : '') + (staatSoort === 'type' ? ' per type' : ' per element')).replace(/[\\/:*?"<>|]/g, '') + '.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 
