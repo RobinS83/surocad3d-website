@@ -128,6 +128,12 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 @keyframes loop{0%{margin-left:-30%}100%{margin-left:100%}}
 #paneelknop{display:none}
 .snel{cursor:pointer;text-decoration:underline}
+#selbalk{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:13px}
+#staat{position:fixed;inset:0;z-index:42;background:rgba(20,24,22,.55);display:flex;align-items:center;justify-content:center;padding:24px}
+#staat .staatvak{position:static;width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;padding:14px 16px}
+#staat .staatkop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}#staat .staatrol{overflow:auto;flex:1;min-height:120px}
+#staattabel{border-collapse:collapse;width:100%;font-size:12.5px}#staattabel th{position:sticky;top:0;background:var(--veld);text-align:left;padding:7px 8px;cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--rand2)}
+#staattabel td{padding:5px 8px;border-bottom:1px solid var(--rand)}#staattabel td.nr{text-align:right;font-variant-numeric:tabular-nums}#staattabel tr.totaal td{font-weight:700;border-top:2px solid var(--rand2)}
 #planopzet{position:fixed;left:50%;transform:translateX(-50%);top:14px;z-index:35;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;max-width:calc(100vw - 40px);font-size:13px}
 #planopzet select{padding:5px 10px}.noot2{color:var(--zacht);font-size:12px}
 #plan .bezig{margin:auto;width:min(420px,80%);color:#fff;text-align:center}#plan .bezig p{margin:10px 0 0;font-size:14px}
@@ -205,6 +211,7 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
     <div class="pillen" id="kijk">
       <button class="pil" data-k="site">Hele site</button>
       <button class="pil" data-k="boven">Bovenaanzicht</button>
+      <button class="pil" id="staatknop" title="Lijst (staat) van de gekozen elementen, of van alles wat zichtbaar is">Staat</button>
       <button class="pil" id="planknop" title="2D-grondplan van het gekozen niveau (of de huidige snede)">Grondplan (2D)</button>
       <button class="pil" data-k="techniek">Technieken</button>
     </div>
@@ -254,6 +261,12 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
   </div>
 </aside>
 
+<div id="selbalk" class="kaart" style="display:none"><span id="seltel"></span><button class="pil aan" id="selstaat">Staat</button><button class="pil" id="selwis">Selectie wissen</button></div>
+<div id="staat" style="display:none"><div class="kaart staatvak"><div class="staatkop"><b id="staattitel"></b><span style="flex:1"></span>
+  <button class="pil" data-soort="type">Per type</button><button class="pil" data-soort="element">Per element</button>
+  <button class="pil" id="staatcsv">Download voor Excel</button><button class="pil" id="staatsluit">Sluiten</button></div>
+  <div class="staatrol"><table id="staattabel"></table></div>
+  <div class="noot2" style="padding:6px 4px 0">Afmetingen = omhullende doos van het element. Ctrl/Cmd/Shift + klik in het model om elementen toe te voegen of weg te halen.</div></div></div>
 <div id="planopzet" class="kaart" style="display:none">
   <b>Grondplan</b>
   <select id="opzetniveau" title="Niveau"></select>
@@ -374,7 +387,7 @@ $('#thema').onclick = $('#startthema').onclick = () => zetThema(!document.body.c
 const meshes = [];           // alle THREE.Mesh
 const elementen = [];        // {naam, kaal, id, g, a, meshes:[], box}
 const groepAan = D.groepen.map(() => true); let niveauFilter = null; const niveauY = new Map();
-let aanFilter = null, zoekSet = null, modus = 'mat', gekozen = null;
+let aanFilter = null, zoekSet = null, modus = 'mat', gekozen = null; const selectie = new Set(); // meerdere elementen (Ctrl/Cmd/Shift + klik)
 const SNEDEN = ['y', 'x', 'z'].map(as => ({as, vlak: new THREE.Plane(), aan: false, om: false}));
 const totaal = new THREE.Box3(), shopBox = new THREE.Box3();
 
@@ -393,7 +406,7 @@ const draco = new DRACOLoader(); draco.setDecoderPath('lib/draco/');
 const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
 const EENHEID = {m: 1, cm: .01, mm: .001, voet: .3048, duim: .0254}; let houder = null, sloopGroep = null;
 function pasMaat() { if (!houder) return; houder.scale.setScalar(EENHEID[$('#eenheid').value] || 1); houder.rotation.x = $('#zop').checked ? -Math.PI / 2 : 0; houder.updateMatrixWorld(true); }
-function wisModel() { stopVergelijk(); stop(); kies(null); if (houder) scene.remove(houder); if (sloopGroep) scene.remove(sloopGroep); houder = sloopGroep = null;
+function wisModel() { stopVergelijk(); stop(); selectie.clear(); kies(null); if (houder) scene.remove(houder); if (sloopGroep) scene.remove(sloopGroep); houder = sloopGroep = null;
   meshes.length = 0; elementen.length = 0; ploeg.clear(); werkers.length = 0; aanFilter = null; zoekSet = null; $('#zoek').value = ''; $('#zoekres').textContent = ''; groepAan.fill(true); niveauFilter = null; snedenUit(); }
 // IFCWALLSTANDARDCASE -> Wall, IFCFLOWSEGMENT -> Flow segment
 function ifcNaam(k) { const t = k.replace(/^IFC/, '').replace(/STANDARDCASE$|ELEMENTEDCASE$/, '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); }
@@ -536,7 +549,7 @@ function pasToe() {
     const vs = vgl ? e.vgl || 'ongewijzigd' : null;
     for (const m of e.meshes) {
       m.visible = zicht && (!vs || vglAan[vs]);
-      m.material = e === gekozen ? matKies : vs ? matVgl[vs] : weg ? (werkenZicht ? matSloop : matAfbraak) : nieuw ? matNieuw
+      m.material = e === gekozen || selectie.has(e) ? matKies : vs ? matVgl[vs] : weg ? (werkenZicht ? matSloop : matAfbraak) : nieuw ? matNieuw
         : modus === 'mat' ? m.userData.mat : modus === 'groep' ? matGroep[e.g] : modus === 'fase' ? matFase[e.f] : (e.a < 0 ? matGrijs : matAan[e.a]);
     }
   }
@@ -1220,7 +1233,10 @@ addEventListener('pointermove', ev => {
   controls.update(); teken();
 });
 canvas.addEventListener('pointerup', ev => { if (!neer || Math.hypot(ev.clientX - neer[0], ev.clientY - neer[1]) > 5 || ev.button !== 0) return;
-  const h = raak(ev); kies(h ? h.object.userData.e : null); });
+  const h = raak(ev), e = h ? h.object.userData.e : null;
+  if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && e) { if (selectie.has(e)) { selectie.delete(e); kies(gekozen === e ? null : gekozen); } else { if (gekozen) selectie.add(gekozen); selectie.add(e); kies(e); } }
+  else { selectie.clear(); if (e) selectie.add(e); kies(e); }
+  toonSelectie(); });
 canvas.addEventListener('dblclick', ev => { const h = raak(ev); if (!h) return; const e = h.object.userData.e;
   const c = e.box.getCenter(new THREE.Vector3()), d = Math.max(1.2, e.box.getSize(new THREE.Vector3()).length() * 1.4);
   const richting = camera.position.clone().sub(controls.target).normalize(); vliegNaar(c.clone().addScaledVector(richting, d), c); });
@@ -1242,7 +1258,50 @@ function kies(e) {
   I.style.display = 'block';
 }
 $('#sluit').onclick = () => kies(null);
-addEventListener('keydown', ev => { if (ev.key === 'Escape') kies(null); });
+addEventListener('keydown', ev => { if (ev.key === 'Escape') { selectie.clear(); kies(null); toonSelectie(); } });
+// ---------- selectie en staat (schedule) ----------
+function toonSelectie() { const n = selectie.size; $('#selbalk').style.display = n > 1 ? 'flex' : 'none'; $('#seltel').textContent = n + ' elementen gekozen'; }
+$('#selwis').onclick = () => { selectie.clear(); kies(null); toonSelectie(); };
+$('#selstaat').onclick = () => toonStaat([...selectie], selectie.size + ' gekozen elementen');
+$('#staatknop').onclick = () => selectie.size > 1 ? toonStaat([...selectie], selectie.size + ' gekozen elementen')
+  : toonStaat(elementen.filter(e => e.meshes.some(m => m.visible)), 'alle zichtbare elementen');
+let staatData = null, staatSoort = 'type', staatSorteer = null;
+const cmS = v => Math.round(v * 100);
+function staatRijen(lijst, soort) {
+  const info = (e, k) => { const r = (e.info || []).find(x => x[0] === k); return r && r[1] ? String(r[1]) : ''; };
+  const cat = e => e.cat || (D.groepen[e.g] ? D.groepen[e.g][0] : '');
+  if (soort === 'element') return {kop: ['Categorie', 'Type / naam', 'ID', 'Mark', 'Niveau', 'Fase', 'Aannemer', 'Breedte (cm)', 'Diepte (cm)', 'Hoogte (cm)'],
+    rijen: lijst.map(e => { const s = e.box.getSize(new THREE.Vector3()); return [cat(e), e.kaal.replace(/_/g, ' '), e.id || '', info(e, 'Mark'), e.niv || '', FASE[e.f] || '',
+      e.a >= 0 && D.aannemers[e.a] ? D.aannemers[e.a][0] : '', cmS(s.x), cmS(s.z), cmS(s.y)]; })};
+  const per = new Map();
+  for (const e of lijst) { const k = cat(e) + '\u0000' + e.kaal; if (!per.has(k)) per.set(k, {cat: cat(e), type: e.kaal.replace(/_/g, ' '), n: 0, niv: new Set(), fase: new Set()}); const g = per.get(k); g.n++; if (e.niv) g.niv.add(e.niv); if (FASE[e.f]) g.fase.add(FASE[e.f]); }
+  return {kop: ['Categorie', 'Type / naam', 'Aantal', 'Niveaus', 'Fases'], rijen: [...per.values()].map(g => [g.cat, g.type, g.n, [...g.niv].sort().join(', '), [...g.fase].join(', ')])};
+}
+function toonStaat(lijst, titel) {
+  if (!lijst.length) return toonLaad('Er zijn geen elementen om op te lijsten.', true);
+  staatData = {lijst, titel}; staatSorteer = null; tekenStaat(); $('#staat').style.display = 'flex';
+}
+function tekenStaat() {
+  const {kop, rijen} = staatRijen(staatData.lijst, staatSoort);
+  if (staatSorteer) { const {k, op} = staatSorteer; rijen.sort((a, b) => (typeof a[k] === 'number' ? a[k] - b[k] : String(a[k]).localeCompare(String(b[k]), 'nl', {numeric: true})) * op); }
+  else rijen.sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'nl') || String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
+  staatData.kop = kop; staatData.rijen = rijen;
+  $('#staattitel').textContent = 'Staat · ' + staatData.titel + ' · ' + rijen.length + (staatSoort === 'type' ? ' types' : ' elementen');
+  const T = $('#staattabel'); T.innerHTML = '';
+  const tr = document.createElement('tr'); kop.forEach((k, i) => { const th = document.createElement('th'); th.textContent = k + (staatSorteer && staatSorteer.k === i ? (staatSorteer.op > 0 ? ' ▲' : ' ▼') : '');
+    th.onclick = () => { staatSorteer = {k: i, op: staatSorteer && staatSorteer.k === i ? -staatSorteer.op : 1}; tekenStaat(); }; tr.append(th); }); T.append(tr);
+  for (const r of rijen.slice(0, 5000)) { const rij = document.createElement('tr'); r.forEach(v => { const td = document.createElement('td'); td.textContent = v; if (typeof v === 'number') td.className = 'nr'; rij.append(td); }); T.append(rij); }
+  if (staatSoort === 'type') { const t = document.createElement('tr'); t.className = 'totaal'; t.innerHTML = '<td></td><td>Totaal</td><td class="nr"></td><td></td><td></td>'; t.children[2].textContent = rijen.reduce((s, r) => s + r[2], 0); T.append(t); }
+  document.querySelectorAll('#staat [data-soort]').forEach(b => b.classList.toggle('aan', b.dataset.soort === staatSoort));
+  $('#staatcsv').style.display = rechten.download ? '' : 'none';
+}
+document.querySelectorAll('#staat [data-soort]').forEach(b => b.onclick = () => { staatSoort = b.dataset.soort; staatSorteer = null; tekenStaat(); });
+$('#staatsluit').onclick = () => { $('#staat').style.display = 'none'; };
+$('#staatcsv').onclick = () => { if (!rechten.download || !staatData) return;
+  const cel = v => { const t = String(v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const csv = '\ufeff' + [staatData.kop, ...staatData.rijen].map(r => r.map(cel).join(';')).join('\r\n'); // ; en BOM: opent juist in Excel (BE/NL)
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+  a.download = (D.site + ' - staat ' + (staatSoort === 'type' ? 'per type' : 'per element')).replace(/[\\/:*?"<>|]/g, '') + '.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 
 // ---------- lus ----------
 renderer.setAnimationLoop(() => {
