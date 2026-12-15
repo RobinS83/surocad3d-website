@@ -131,7 +131,7 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 #selbalk{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:13px}
 #staat{position:fixed;inset:0;z-index:42;background:rgba(20,24,22,.55);display:flex;align-items:center;justify-content:center;padding:24px}
 #staat .staatvak{position:static;width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;padding:14px 16px}
-#staat .staatkop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}#staat .staatrol{overflow:auto;flex:1;min-height:120px}
+#staat .staatkop select{padding:5px 10px}#staat .staatkop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}#staat .staatrol{overflow:auto;flex:1;min-height:120px}
 #staattabel{border-collapse:collapse;width:100%;font-size:12.5px}#staattabel th{position:sticky;top:0;background:var(--veld);text-align:left;padding:7px 8px;cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--rand2)}
 #staattabel td{padding:5px 8px;border-bottom:1px solid var(--rand)}#staattabel td.nr{text-align:right;font-variant-numeric:tabular-nums}#staattabel tr.totaal td{font-weight:700;border-top:2px solid var(--rand2)}
 #planopzet{position:fixed;left:50%;transform:translateX(-50%);top:14px;z-index:35;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;max-width:calc(100vw - 40px);font-size:13px}
@@ -262,11 +262,13 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
 </aside>
 
 <div id="selbalk" class="kaart" style="display:none"><span id="seltel"></span><button class="pil aan" id="selstaat">Staat</button><button class="pil" id="selwis">Selectie wissen</button></div>
-<div id="staat" style="display:none"><div class="kaart staatvak"><div class="staatkop"><b id="staattitel"></b><span style="flex:1"></span>
+<div id="staat" style="display:none"><div class="kaart staatvak"><div class="staatkop"><b id="staattitel"></b>
+  <select id="staatbron" title="Welke elementen"><option value="model">Hele model</option><option value="selectie">Gekozen elementen</option></select>
+  <select id="staatcat" title="Categorie"></select><select id="staatniv" title="Niveau"></select><span style="flex:1"></span>
   <button class="pil" data-soort="type">Per type</button><button class="pil" data-soort="element">Per element</button>
   <button class="pil" id="staatcsv">Download voor Excel</button><button class="pil" id="staatsluit">Sluiten</button></div>
   <div class="staatrol"><table id="staattabel"></table></div>
-  <div class="noot2" style="padding:6px 4px 0">Afmetingen = omhullende doos van het element. Ctrl/Cmd/Shift + klik in het model om elementen toe te voegen of weg te halen.</div></div></div>
+  <div class="noot2" style="padding:6px 4px 0">Kies een categorie en niveau, bv. Doors op 00 Gelijkvloers. Afmetingen = omhullende doos van het element. Ctrl/Cmd/Shift + klik in het model om zelf elementen te kiezen.</div></div></div>
 <div id="planopzet" class="kaart" style="display:none">
   <b>Grondplan</b>
   <select id="opzetniveau" title="Niveau"></select>
@@ -1262,10 +1264,28 @@ addEventListener('keydown', ev => { if (ev.key === 'Escape') { selectie.clear();
 // ---------- selectie en staat (schedule) ----------
 function toonSelectie() { const n = selectie.size; $('#selbalk').style.display = n > 1 ? 'flex' : 'none'; $('#seltel').textContent = n + ' elementen gekozen'; }
 $('#selwis').onclick = () => { selectie.clear(); kies(null); toonSelectie(); };
-$('#selstaat').onclick = () => toonStaat([...selectie], selectie.size + ' gekozen elementen');
-$('#staatknop').onclick = () => selectie.size > 1 ? toonStaat([...selectie], selectie.size + ' gekozen elementen')
-  : toonStaat(elementen.filter(e => e.meshes.some(m => m.visible)), 'alle zichtbare elementen');
+$('#selstaat').onclick = () => toonStaat('selectie');
+$('#staatknop').onclick = () => toonStaat(selectie.size > 1 ? 'selectie' : 'model');
 let staatData = null, staatSoort = 'type', staatSorteer = null;
+const staatFilter = {bron: 'model', cat: '', niv: ''};
+const catVanE = e => e.cat || (D.groepen[e.g] ? D.groepen[e.g][0] : 'Overige');
+function staatLijst() {
+  const bron = staatFilter.bron === 'selectie' ? [...selectie] : elementen;
+  return bron.filter(e => (!staatFilter.cat || catVanE(e) === staatFilter.cat) && (!staatFilter.niv || e.niv === staatFilter.niv));
+}
+function vulStaatFilters() {
+  const bron = staatFilter.bron === 'selectie' ? [...selectie] : elementen, tel = new Map();
+  for (const e of bron) if (!staatFilter.niv || e.niv === staatFilter.niv) tel.set(catVanE(e), (tel.get(catVanE(e)) || 0) + 1);
+  const C = $('#staatcat'); C.innerHTML = '<option value="">Alle categorieën</option>';
+  [...tel].sort((a, b) => a[0].localeCompare(b[0], 'nl')).forEach(([c, n]) => { const o = document.createElement('option'); o.value = c; o.textContent = c + ' (' + n + ')'; C.append(o); });
+  if (staatFilter.cat && !tel.has(staatFilter.cat)) staatFilter.cat = ''; C.value = staatFilter.cat;
+  const N = $('#staatniv'); N.innerHTML = '<option value="">Alle niveaus</option>';
+  [...new Set(bron.map(e => e.niv).filter(Boolean))].sort((a, b) => (niveauY.get(a) ?? 0) - (niveauY.get(b) ?? 0)).forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; N.append(o); });
+  N.value = staatFilter.niv; $('#staatbron').value = staatFilter.bron; $('#staatbron').options[1].disabled = selectie.size < 1;
+}
+['staatbron', 'staatcat', 'staatniv'].forEach(id => $('#' + id).onchange = () => {
+  staatFilter.bron = $('#staatbron').value; staatFilter.cat = $('#staatcat').value; staatFilter.niv = $('#staatniv').value;
+  vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); });
 const cmS = v => Math.round(v * 100);
 function staatRijen(lijst, soort) {
   const info = (e, k) => { const r = (e.info || []).find(x => x[0] === k); return r && r[1] ? String(r[1]) : ''; };
@@ -1277,16 +1297,17 @@ function staatRijen(lijst, soort) {
   for (const e of lijst) { const k = cat(e) + '\u0000' + e.kaal; if (!per.has(k)) per.set(k, {cat: cat(e), type: e.kaal.replace(/_/g, ' '), n: 0, niv: new Set(), fase: new Set()}); const g = per.get(k); g.n++; if (e.niv) g.niv.add(e.niv); if (FASE[e.f]) g.fase.add(FASE[e.f]); }
   return {kop: ['Categorie', 'Type / naam', 'Aantal', 'Niveaus', 'Fases'], rijen: [...per.values()].map(g => [g.cat, g.type, g.n, [...g.niv].sort().join(', '), [...g.fase].join(', ')])};
 }
-function toonStaat(lijst, titel) {
-  if (!lijst.length) return toonLaad('Er zijn geen elementen om op te lijsten.', true);
-  staatData = {lijst, titel}; staatSorteer = null; tekenStaat(); $('#staat').style.display = 'flex';
+function toonStaat(bron) {
+  if (!elementen.length) return;
+  staatFilter.bron = bron === 'selectie' && selectie.size ? 'selectie' : 'model'; if (staatFilter.bron === 'selectie') { staatFilter.cat = ''; staatFilter.niv = ''; }
+  vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); $('#staat').style.display = 'flex';
 }
 function tekenStaat() {
   const {kop, rijen} = staatRijen(staatData.lijst, staatSoort);
   if (staatSorteer) { const {k, op} = staatSorteer; rijen.sort((a, b) => (typeof a[k] === 'number' ? a[k] - b[k] : String(a[k]).localeCompare(String(b[k]), 'nl', {numeric: true})) * op); }
   else rijen.sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'nl') || String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
   staatData.kop = kop; staatData.rijen = rijen;
-  $('#staattitel').textContent = 'Staat · ' + staatData.titel + ' · ' + rijen.length + (staatSoort === 'type' ? ' types' : ' elementen');
+  $('#staattitel').textContent = 'Staat · ' + staatData.lijst.length + ' elementen' + (staatSoort === 'type' ? ' · ' + rijen.length + ' types' : '');
   const T = $('#staattabel'); T.innerHTML = '';
   const tr = document.createElement('tr'); kop.forEach((k, i) => { const th = document.createElement('th'); th.textContent = k + (staatSorteer && staatSorteer.k === i ? (staatSorteer.op > 0 ? ' ▲' : ' ▼') : '');
     th.onclick = () => { staatSorteer = {k: i, op: staatSorteer && staatSorteer.k === i ? -staatSorteer.op : 1}; tekenStaat(); }; tr.append(th); }); T.append(tr);
@@ -1301,7 +1322,7 @@ $('#staatcsv').onclick = () => { if (!rechten.download || !staatData) return;
   const cel = v => { const t = String(v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const csv = '\ufeff' + [staatData.kop, ...staatData.rijen].map(r => r.map(cel).join(';')).join('\r\n'); // ; en BOM: opent juist in Excel (BE/NL)
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
-  a.download = (D.site + ' - staat ' + (staatSoort === 'type' ? 'per type' : 'per element')).replace(/[\\/:*?"<>|]/g, '') + '.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+  a.download = (D.site + ' - staat' + (staatFilter.cat ? ' ' + staatFilter.cat : '') + (staatFilter.niv ? ' ' + staatFilter.niv : '') + (staatSoort === 'type' ? ' per type' : ' per element')).replace(/[\\/:*?"<>|]/g, '') + '.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 
 // ---------- lus ----------
 renderer.setAnimationLoop(() => {
