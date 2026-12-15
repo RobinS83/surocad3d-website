@@ -268,8 +268,11 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
   <button class="pil" data-soort="type">Per type</button><button class="pil" data-soort="element">Per element</button>
   <button class="pil" id="staatcsv">Download voor Excel</button><button class="pil" id="staatsluit">Sluiten</button></div>
   <div id="staatsnel" class="staatkop" style="gap:6px;margin-top:-2px"></div>
+  <div id="staatmaten" class="staatkop" style="gap:6px;margin-top:-4px"><span class="noot2">Meten in:</span>
+    <button class="pil klein" data-maat="stuks">Stuks</button><button class="pil klein" data-maat="len">Lengte (m)</button>
+    <button class="pil klein" data-maat="opp">Oppervlakte (m²)</button><button class="pil klein" data-maat="vol">Volume (m³)</button></div>
   <div class="staatrol"><table id="staattabel"></table></div>
-  <div class="noot2" style="padding:6px 4px 0">Hoeveelheden berekend uit de 3D-vorm: muren in m² (één zijde, openingen afgetrokken) en lopende meter, vloeren/daken/plafonds in m² bovenvlak, leidingen/kanalen/balken in m, de rest in stuks. Ctrl/Cmd/Shift + klik in het model om zelf elementen te kiezen.</div></div></div>
+  <div class="noot2" style="padding:6px 4px 0">Kies een categorie (de viewer stelt de logische maat voor) en zet bij “Meten in” aan wat je nodig hebt. Berekend uit de 3D-vorm: muren in m² één zijde (openingen afgetrokken) en lengte langs de muur; andere elementen in m² bovenvlak en langste maat. Ctrl/Cmd/Shift + klik in het model om zelf elementen te kiezen.</div></div></div>
 <div id="planopzet" class="kaart" style="display:none">
   <b>Grondplan</b>
   <select id="opzetniveau" title="Niveau"></select>
@@ -1285,7 +1288,8 @@ function vulStaatFilters() {
   N.value = staatFilter.niv; $('#staatbron').value = staatFilter.bron; $('#staatbron').options[1].disabled = selectie.size < 1;
 }
 ['staatbron', 'staatcat', 'staatniv'].forEach(id => $('#' + id).onchange = () => {
-  staatFilter.bron = $('#staatbron').value; staatFilter.cat = $('#staatcat').value; staatFilter.niv = $('#staatniv').value;
+  const nieuweCat = $('#staatcat').value !== staatFilter.cat;
+  staatFilter.bron = $('#staatbron').value; staatFilter.cat = $('#staatcat').value; staatFilter.niv = $('#staatniv').value; if (nieuweCat) stelMatenVoor();
   vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); });
 const cmS = v => Math.round(v * 100);
 // ---------- hoeveelheden uit de 3D-vorm ----------
@@ -1321,37 +1325,37 @@ function hoeveelheid(e) {
   if (cnt) { const mx = sx / cnt, mz = sz / cnt, cxx = sxx / cnt - mx * mx, czz = szz / cnt - mz * mz, cxz = sxz / cnt - mx * mz, hoek = .5 * Math.atan2(2 * cxz, cxx - czz), co = Math.cos(hoek), si = Math.sin(hoek);
     let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (let i = 0; i < pts.length; i += 2) { const u = pts[i] * co + pts[i + 1] * si, v = -pts[i] * si + pts[i + 1] * co; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }
     lang = Math.max(u1 - u0, v1 - v0); kort = Math.min(u1 - u0, v1 - v0); }
+  // elke maat voor elk element; de gebruiker kiest welke hij wil zien
   const hoog = e.box.max.y - e.box.min.y, soort = soortVan(e), hv = {soort, stuks: 1, vol};
-  if (soort === 'wand') { const opp = kort > .01 && vol > 1e-4 ? vol / kort : lang * hoog; hv.opp = opp; hv.len = hoog > .01 ? opp / hoog : lang; }
-  else if (soort === 'vlak') hv.opp = boven || lang * kort;
-  else if (soort === 'lijn') hv.len = Math.max(lang, hoog);
+  if (soort === 'wand') { hv.opp = kort > .01 && vol > 1e-4 ? vol / kort : lang * hoog; hv.len = hoog > .01 ? hv.opp / hoog : lang; } // m² één zijde, lengte langs de muur
+  else { hv.opp = boven || lang * kort; hv.len = Math.max(lang, hoog); } // m² bovenvlak, lengte = langste maat
   return e.hv = hv;
 }
-const EENHEID_S = {wand: 'm²', vlak: 'm²', lijn: 'm', stuk: 'stuks'};
+const VOORSTEL = {wand: ['stuks', 'opp'], vlak: ['opp'], lijn: ['len'], stuk: ['stuks']}; // logisch voorstel per soort
+const MAATNAAM = {stuks: 'Stuks', len: 'Lengte (m)', opp: 'Oppervlakte (m²)', vol: 'Volume (m³)'};
+const staatMaten = new Set(['stuks']);
 const getal = (v, d = 2) => v === '' || v === undefined || v === null ? '' : Number(v).toLocaleString('nl-BE', {minimumFractionDigits: d, maximumFractionDigits: d});
 function staatRijen(lijst, soort) {
   const info = (e, k) => { const r = (e.info || []).find(x => x[0] === k); return r && r[1] ? String(r[1]) : ''; };
-  const hvs = lijst.map(hoeveelheid), heeft = k => hvs.some(h => h[k] !== undefined);
-  const kolLen = heeft('len'), kolOpp = heeft('opp');
+  const maten = ['stuks', 'len', 'opp', 'vol'].filter(k => staatMaten.has(k)), hvs = lijst.map(hoeveelheid);
   if (soort === 'element') {
-    const kop = ['Categorie', 'Type / naam', 'ID', 'Mark', 'Niveau', 'Fase', ...(kolLen ? ['Lengte (m)'] : []), ...(kolOpp ? ['Oppervlakte (m²)'] : []), 'Volume (m³)', 'B × D × H (cm)'];
-    const getalKol = new Set(kop.map((k, i) => /\((m|m²|m³)\)/.test(k) ? i : -1).filter(i => i >= 0));
+    const mk = maten.filter(k => k !== 'stuks'), kop = ['Categorie', 'Type / naam', 'ID', 'Mark', 'Niveau', 'Fase', ...mk.map(k => MAATNAAM[k]), 'B × D × H (cm)'];
+    const getalKol = new Set(mk.map((k, i) => 6 + i));
     return {kop, getalKol, rijen: lijst.map((e, i) => { const h = hvs[i], s = e.box.getSize(new THREE.Vector3());
-      return [catVanE(e), e.kaal.replace(/_/g, ' '), e.id || '', info(e, 'Mark'), e.niv || '', FASE[e.f] || '', ...(kolLen ? [h.len ?? ''] : []), ...(kolOpp ? [h.opp ?? ''] : []), h.vol, cmS(s.x) + ' × ' + cmS(s.z) + ' × ' + cmS(s.y)]; })};
+      return [catVanE(e), e.kaal.replace(/_/g, ' '), e.id || '', info(e, 'Mark'), e.niv || '', FASE[e.f] || '', ...mk.map(k => h[k]), cmS(s.x) + ' × ' + cmS(s.z) + ' × ' + cmS(s.y)]; })};
   }
   const per = new Map();
   lijst.forEach((e, i) => { const h = hvs[i], k = catVanE(e) + '\u0000' + e.kaal;
-    if (!per.has(k)) per.set(k, {cat: catVanE(e), type: e.kaal.replace(/_/g, ' '), n: 0, len: 0, opp: 0, vol: 0, heeftLen: false, heeftOpp: false, niv: new Set()});
-    const g = per.get(k); g.n++; g.vol += h.vol; if (h.len !== undefined) { g.len += h.len; g.heeftLen = true; } if (h.opp !== undefined) { g.opp += h.opp; g.heeftOpp = true; } if (e.niv) g.niv.add(e.niv); });
-  const kop = ['Categorie', 'Type / naam', 'Stuks', ...(kolLen ? ['Lengte (m)'] : []), ...(kolOpp ? ['Oppervlakte (m²)'] : []), 'Volume (m³)', 'Niveaus'];
-  const getalKol = new Set(kop.map((k, i) => /Stuks|\((m|m²|m³)\)/.test(k) ? i : -1).filter(i => i >= 0));
-  return {kop, getalKol, rijen: [...per.values()].map(g => [g.cat, g.type, g.n, ...(kolLen ? [g.heeftLen ? g.len : ''] : []), ...(kolOpp ? [g.heeftOpp ? g.opp : ''] : []), g.vol, [...g.niv].sort().join(', ')])};
+    if (!per.has(k)) per.set(k, {cat: catVanE(e), type: e.kaal.replace(/_/g, ' '), stuks: 0, len: 0, opp: 0, vol: 0, niv: new Set()});
+    const g = per.get(k); g.stuks++; g.len += h.len; g.opp += h.opp; g.vol += h.vol; if (e.niv) g.niv.add(e.niv); });
+  const kop = ['Categorie', 'Type / naam', ...maten.map(k => MAATNAAM[k]), 'Niveaus'], getalKol = new Set(maten.map((k, i) => 2 + i));
+  return {kop, getalKol, rijen: [...per.values()].map(g => [g.cat, g.type, ...maten.map(k => g[k]), [...g.niv].sort().join(', ')])};
 }
 function toonStaat(bron) {
   if (!elementen.length) return;
   if (explF) { zetExplode(0); $('#explode').value = 0; } // hoeveelheden op de echte plaats berekenen
   staatFilter.bron = bron === 'selectie' && selectie.size ? 'selectie' : 'model'; if (staatFilter.bron === 'selectie') { staatFilter.cat = ''; staatFilter.niv = ''; }
-  vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); $('#staat').style.display = 'flex';
+  stelMatenVoor(); vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); $('#staat').style.display = 'flex';
 }
 function tekenStaat() {
   const T = $('#staattabel'); T.innerHTML = '';
@@ -1375,8 +1379,14 @@ function tekenSnel() { // snelkeuzes: categorieën in het model met hun eenheid
   const tel = new Map(); for (const e of elementen) { const c = catVanE(e); if (!tel.has(c)) tel.set(c, {n: 0, e}); tel.get(c).n++; }
   const S = $('#staatsnel'); S.innerHTML = '<span class="noot2">Snel:</span>';
   [...tel].sort((a, b) => b[1].n - a[1].n).slice(0, 12).forEach(([c, {e}]) => { const b = document.createElement('button'); b.className = 'pil klein' + (staatFilter.cat === c ? ' aan' : '');
-    b.textContent = c + ' · ' + EENHEID_S[soortVan(e)]; b.onclick = () => { staatFilter.bron = 'model'; staatFilter.cat = staatFilter.cat === c ? '' : c; vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); }; S.append(b); });
+    b.textContent = c + ' (' + tel.get(c).n + ')'; b.onclick = () => { staatFilter.bron = 'model'; staatFilter.cat = staatFilter.cat === c ? '' : c; stelMatenVoor(); vulStaatFilters(); staatData = {lijst: staatLijst()}; staatSorteer = null; tekenStaat(); tekenSnel(); }; S.append(b); });
 }
+// Voorstel van maten bij een gekozen categorie (blijft aanpasbaar met de knoppen 'Meten in').
+function stelMatenVoor() { staatMaten.clear(); const e = staatFilter.cat && elementen.find(x => catVanE(x) === staatFilter.cat);
+  (e ? VOORSTEL[soortVan(e)] : ['stuks']).forEach(k => staatMaten.add(k)); tekenMaten(); }
+function tekenMaten() { document.querySelectorAll('#staatmaten [data-maat]').forEach(b => b.classList.toggle('aan', staatMaten.has(b.dataset.maat))); }
+document.querySelectorAll('#staatmaten [data-maat]').forEach(b => b.onclick = () => { const k = b.dataset.maat;
+  if (staatMaten.has(k)) { if (staatMaten.size > 1) staatMaten.delete(k); } else staatMaten.add(k); tekenMaten(); staatSorteer = null; tekenStaat(); });
 document.querySelectorAll('#staat [data-soort]').forEach(b => b.onclick = () => { staatSoort = b.dataset.soort; staatSorteer = null; tekenStaat(); });
 $('#staatsluit').onclick = () => { $('#staat').style.display = 'none'; };
 $('#staatcsv').onclick = () => { if (!rechten.download || !staatData) return;
