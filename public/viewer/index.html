@@ -130,7 +130,8 @@ body.sleep canvas#c{outline:3px dashed var(--groen);outline-offset:-10px}#laad p
 .snel{cursor:pointer;text-decoration:underline}
 #selbalk{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:13px}
 #staat{position:fixed;inset:0;z-index:42;background:rgba(20,24,22,.55);display:flex;align-items:center;justify-content:center;padding:24px}
-#staat .staatvak{position:static;width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;padding:14px 16px}
+#staatx{position:absolute;top:10px;right:12px;width:32px;height:32px;border-radius:50%;border:1px solid var(--rand2);background:var(--veld);color:var(--tekst);font-size:16px;cursor:pointer}#staatx:hover{background:var(--rand)}
+#staat .staatvak{position:relative;width:min(1100px,100%);max-height:100%;display:flex;flex-direction:column;padding:14px 16px}
 #staat .staatkop select{padding:5px 10px}#staat .staatkop{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}#staat .staatrol{overflow:auto;flex:1;min-height:120px}
 #staattabel{border-collapse:collapse;width:100%;font-size:12.5px}#staattabel th{position:sticky;top:0;background:var(--veld);text-align:left;padding:7px 8px;cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--rand2)}
 #staattabel td{padding:5px 8px;border-bottom:1px solid var(--rand)}#staattabel th.nr{text-align:right}#staat .pil.klein{padding:3px 10px;font-size:12px}#staattabel td.nr{text-align:right;font-variant-numeric:tabular-nums}#staattabel tr.totaal td{font-weight:700;border-top:2px solid var(--rand2)}
@@ -262,11 +263,11 @@ body.geen-eigen #open,body.geen-eigen #laadopen,body.geen-eigen #startopen,body.
 </aside>
 
 <div id="selbalk" class="kaart" style="display:none"><span id="seltel"></span><button class="pil aan" id="selstaat">Staat</button><button class="pil" id="selwis">Selectie wissen</button></div>
-<div id="staat" style="display:none"><div class="kaart staatvak"><div class="staatkop"><b id="staattitel"></b>
+<div id="staat" style="display:none"><div class="kaart staatvak"><button id="staatx" title="Sluiten (Esc)">✕</button><div class="staatkop" style="padding-right:40px"><b id="staattitel"></b>
   <select id="staatbron" title="Welke elementen"><option value="model">Hele model</option><option value="selectie">Gekozen elementen</option></select>
   <select id="staatcat" title="Categorie"></select><select id="staatniv" title="Niveau"></select><span style="flex:1"></span>
   <button class="pil" data-soort="type">Per type</button><button class="pil" data-soort="element">Per element</button>
-  <button class="pil" id="staatcsv">Download voor Excel</button><button class="pil" id="staatsluit">Sluiten</button></div>
+  <button class="pil" id="staatcsv">Download voor Excel</button></div>
   <div id="staatsnel" class="staatkop" style="gap:6px;margin-top:-2px"></div>
   <div id="staatmaten" class="staatkop" style="gap:6px;margin-top:-4px"><span class="noot2">Meten in:</span>
     <button class="pil klein" data-maat="stuks">Stuks</button><button class="pil klein" data-maat="len">Lengte (m)</button>
@@ -1388,7 +1389,10 @@ function tekenMaten() { document.querySelectorAll('#staatmaten [data-maat]').for
 document.querySelectorAll('#staatmaten [data-maat]').forEach(b => b.onclick = () => { const k = b.dataset.maat;
   if (staatMaten.has(k)) { if (staatMaten.size > 1) staatMaten.delete(k); } else staatMaten.add(k); tekenMaten(); staatSorteer = null; tekenStaat(); });
 document.querySelectorAll('#staat [data-soort]').forEach(b => b.onclick = () => { staatSoort = b.dataset.soort; staatSorteer = null; tekenStaat(); });
-$('#staatsluit').onclick = () => { $('#staat').style.display = 'none'; };
+const sluitStaat = () => { $('#staat').style.display = 'none'; };
+$('#staatx').onclick = sluitStaat;
+$('#staat').addEventListener('click', ev => { if (ev.target === $('#staat')) sluitStaat(); }); // klik naast het venster
+addEventListener('keydown', ev => { if (ev.key !== 'Escape') return; if ($('#staat').style.display !== 'none') sluitStaat(); else if ($('#plan').style.display !== 'none') { planBeurt++; $('#plan').style.display = 'none'; } });
 $('#staatcsv').onclick = () => { if (!rechten.download || !staatData) return;
   const cel = v => { const t = String(v); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const g = staatData.getalKol || new Set(), naarCel = (v, i) => g.has(i) && typeof v === 'number' ? (staatData.kop[i] === 'Stuks' ? String(v) : v.toFixed(3).replace('.', ',')) : v;
