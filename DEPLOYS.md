@@ -13,5 +13,6 @@ Testversies (deploy previews) zijn gratis. Wijzigingen worden gebundeld en pas g
 | 4 | 2026-12-15 10:2x | bladformaat en schaal | 15 |
 | 5 | 2026-12-15 10:5x | grondplan met uitsnede en voortgangsbalk, staat met hoeveelheden | 15 |
 | 6 | 2026-12-15 16:2x | staat sluiten, betere bemating, stappen, eigen schaal | 15 |
+| 7 | 2026-12-15 | strakker paneel (sectietitels, chevrons) | 15 |
 
-**Deploys: 6 · ongeveer 90 van 300 credits** (bandbreedte en aanvragen komen daar nog bij; exact saldo: Netlify → Usage & billing).
+**Deploys: 7 · ongeveer 105 van 300 credits** (bandbreedte en aanvragen komen daar nog bij; exact saldo: Netlify → Usage & billing).
